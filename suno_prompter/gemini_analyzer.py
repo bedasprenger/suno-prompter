@@ -96,31 +96,53 @@ def _version_key(name: str) -> tuple:
     return (stable, major, minor, name.endswith("-latest"))
 
 
+def _model_rank(name: str) -> tuple:
+    """Reihenfolge: stabile Flash-Modelle, dann Pro, dann Flash-Lite; jeweils neueste zuerst."""
+    family = 0 if re.search(r"-flash(-latest)?$|-flash-\d", name) and "lite" not in name else (1 if "-pro" in name else 2)
+    return (-family,) + _version_key(name)
+
+
 def discover_models(client: genai.Client) -> list[str]:
-    """Liefert die verfügbaren Flash-Modelle, neueste zuerst."""
+    """Liefert die verfügbaren Text-Modelle (Flash, Pro, Flash-Lite) in sinnvoller Reihenfolge."""
     names = []
     for model in client.models.list():
         name = (model.name or "").removeprefix("models/")
         actions = model.supported_actions or []
         if actions and "generateContent" not in actions:
             continue
-        if not re.match(r"gemini-[\d.]+-flash", name):
+        if not re.match(r"gemini-[\d.]+-(flash|pro)", name):
             continue
-        if re.search(r"lite|image|tts|audio|live|thinking|embedding|robotics|computer", name):
+        if re.search(r"image|tts|audio|live|thinking|embedding|robotics|computer|customtools", name):
             continue
         names.append(name)
-    return sorted(names, key=_version_key, reverse=True)
+    return sorted(names, key=_model_rank, reverse=True)
 
 
-def _generate(client: genai.Client, preferred: str, contents, config=None):
-    """Ruft Gemini auf und weicht bei nicht verfügbaren Modellen automatisch aus.
+class GeminiBusy(Exception):
+    """Alle Modelle sind gerade überlastet oder das Kontingent ist erschöpft."""
+
+
+def _is_busy_error(exc: Exception) -> bool:
+    if isinstance(exc, errors.ServerError):
+        return True  # 500, 503 (überlastet), 504
+    return isinstance(exc, errors.ClientError) and exc.code == 429
+
+
+RETRY_WAITS = (5, 15)  # Sekunden zwischen Wiederholungen beim selben Modell
+MAX_MODELS_ON_BUSY = 4
+
+
+def _generate(client: genai.Client, preferred: str, contents, config=None, progress=None):
+    """Ruft Gemini auf, wiederholt bei Überlastung und weicht auf andere Modelle aus.
 
     Gibt (Antwort, benutztes Modell) zurück.
     """
+    say = progress or (lambda _msg: None)
     tried: list[str] = []
     queue = [preferred] if preferred and preferred != AUTO else []
     discovered = False
     last_exc: Exception | None = None
+    busy_models = 0
     while True:
         if not queue and not discovered:
             discovered = True
@@ -129,23 +151,49 @@ def _generate(client: genai.Client, preferred: str, contents, config=None):
             except errors.ClientError as exc:
                 if _is_key_error(exc):
                     raise KeyInvalid(str(exc)) from exc
+            except errors.ServerError:
+                pass
             queue.extend(FALLBACK_MODELS)
         queue = [m for m in queue if m not in tried]
-        if not queue:
+        if not queue or busy_models >= MAX_MODELS_ON_BUSY:
             break
         model = queue.pop(0)
         tried.append(model)
-        try:
-            return client.models.generate_content(model=model, contents=contents, config=config), model
-        except errors.ClientError as exc:
-            if _is_key_error(exc) and not _is_model_error(exc):
-                raise KeyInvalid(str(exc)) from exc
-            if not _is_model_error(exc):
-                raise
-            last_exc = exc
-            hint = _suggested_model(exc)
-            if hint and hint not in tried:
-                queue.insert(0, hint)
+        busy_attempts = 0
+        while True:
+            try:
+                say(f"Frage {model} …")
+                return client.models.generate_content(model=model, contents=contents, config=config), model
+            except (errors.ClientError, errors.ServerError) as exc:
+                last_exc = exc
+                if _is_busy_error(exc):
+                    busy_attempts += 1
+                    # Bei erschöpftem Kontingent (429) nur einmal kurz warten, dann wechseln
+                    limit = 1 if isinstance(exc, errors.ClientError) else len(RETRY_WAITS)
+                    if busy_attempts <= limit:
+                        pause = RETRY_WAITS[busy_attempts - 1]
+                        say(f"{model} ist gerade überlastet, neuer Versuch in {pause} s …")
+                        time.sleep(pause)
+                        continue
+                    busy_models += 1
+                    say(f"{model} bleibt überlastet, wechsle das Modell …")
+                    if not discovered:
+                        queue.clear()  # erzwingt die Suche nach weiteren Modellen
+                    break
+                if _is_key_error(exc) and not _is_model_error(exc):
+                    raise KeyInvalid(str(exc)) from exc
+                if not _is_model_error(exc):
+                    raise
+                hint = _suggested_model(exc)
+                if hint and hint not in tried:
+                    queue.insert(0, hint)
+                break
+    if last_exc is not None and _is_busy_error(last_exc):
+        raise GeminiBusy(
+            "Google Gemini ist gerade überlastet oder das kostenlose Kontingent ist für den Moment aufgebraucht "
+            f"(probiert: {', '.join(tried)}). Das liegt an Google, nicht an deinem Schlüssel. "
+            "Bitte in ein paar Minuten erneut versuchen."
+        )
     raise ModelUnavailable(
         "Kein passendes Gemini-Modell erreichbar (probiert: " + ", ".join(tried) + f"). Letzter Fehler: {last_exc}"
     )
@@ -216,6 +264,7 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     response, used = _generate(
         client, model,
         [audio, instruction],
+        progress=progress,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=RESPONSE_SCHEMA,
@@ -235,12 +284,18 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     )
 
 
-def check_key(api_key: str, model: str) -> str:
+def check_key(api_key: str, model: str, progress=None) -> str:
     """Prüft Schlüssel und sucht ein funktionierendes Modell. Gibt dessen Namen zurück.
 
     Wirft KeyInvalid, wenn der Schlüssel abgelehnt wird, und ModelUnavailable,
     wenn der Schlüssel gültig ist, aber kein Modell antwortet.
     """
     client = genai.Client(api_key=api_key)
-    _, used = _generate(client, model, "Antworte nur mit OK.")
+    try:
+        client.models.list(config={"page_size": 1})
+    except errors.ClientError as exc:
+        if _is_key_error(exc):
+            raise KeyInvalid(str(exc)) from exc
+        raise
+    _, used = _generate(client, model, "Antworte nur mit OK.", progress=progress)
     return used

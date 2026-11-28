@@ -27,6 +27,10 @@ class App(tk.Tk):
         self.settings = Settings.load()
         self.suno: SunoBrowser | None = None
         self.result: gemini_analyzer.PromptResult | None = None
+        self._bg_status: str | None = None  # Statusmeldungen aus Hintergrund-Threads
+        if self.settings.gemini_model == "gemini-2.5-flash":  # für neue Nutzer abgeschaltet
+            self.settings.gemini_model = "auto"
+            self.settings.save()
 
         self._build_menu()
         self._build_ui()
@@ -152,6 +156,9 @@ class App(tk.Tk):
 
     def _wait(self, fut: Future, on_ok, on_err=None) -> None:
         """Wartet ohne die Oberfläche zu blockieren."""
+        if self._bg_status:
+            self._status(self._bg_status)
+            self._bg_status = None
         if not fut.done():
             self.after(200, lambda: self._wait(fut, on_ok, on_err))
             return
@@ -163,6 +170,10 @@ class App(tk.Tk):
         else:
             self._status("Fehler.")
             messagebox.showerror("Fehler", str(exc))
+
+    def _progress(self, msg: str) -> None:
+        """Wird aus dem Hintergrund-Thread aufgerufen; die Anzeige erfolgt in _wait."""
+        self._bg_status = msg
 
     def _run_bg(self, fn, *args) -> Future:
         fut: Future = Future()
@@ -203,6 +214,10 @@ class App(tk.Tk):
             if isinstance(exc, gemini_analyzer.KeyInvalid):
                 self._status("Schlüssel ungültig.")
                 messagebox.showerror("Gemini", f"Google hat den Schlüssel abgelehnt:\n{exc}")
+            elif isinstance(exc, gemini_analyzer.GeminiBusy):
+                credentials.set_gemini_key(key)
+                self._status("Schlüssel gespeichert. Gemini ist gerade ausgelastet.")
+                messagebox.showinfo("Gemini", "Der Schlüssel ist gültig und wurde gespeichert.\n\n" + str(exc))
             elif isinstance(exc, gemini_analyzer.ModelUnavailable):
                 credentials.set_gemini_key(key)
                 self._status("Schlüssel gespeichert, aber kein Gemini-Modell erreichbar.")
@@ -214,7 +229,7 @@ class App(tk.Tk):
                 self._status("Prüfung fehlgeschlagen.")
                 messagebox.showerror("Gemini", f"Die Prüfung ist fehlgeschlagen (Netzwerk oder Dienst):\n{exc}")
 
-        self._wait(self._run_bg(gemini_analyzer.check_key, key.strip(), self.settings.gemini_model), ok, err)
+        self._wait(self._run_bg(gemini_analyzer.check_key, key.strip(), self.settings.gemini_model, self._progress), ok, err)
 
     def _delete_api_key(self) -> None:
         if messagebox.askyesno("Löschen", "Gespeicherten Gemini-Schlüssel wirklich löschen?"):
@@ -273,12 +288,12 @@ class App(tk.Tk):
         fut = self._run_bg(
             gemini_analyzer.analyze, key, self.settings.gemini_model, path, style, STYLES.get(style, ""),
             self.custom_var.get(), self.instrumental_var.get(), self.lang_var.get(), self.extra_var.get(),
+            self._progress,
         )
 
         def ok(res: gemini_analyzer.PromptResult):
             self.analyze_btn.configure(state="normal")
             self.result = res
-            self._remember_model(res.modell)
             a = res.analyse
             self.analysis_var.set(
                 f"Tonart {a.get('tonart', '?')} · {a.get('tempo_bpm', '?')} BPM · {a.get('taktart', '?')} · "
@@ -294,7 +309,9 @@ class App(tk.Tk):
         def err(exc):
             self.analyze_btn.configure(state="normal")
             self._status("Analyse fehlgeschlagen.")
-            if isinstance(exc, gemini_analyzer.KeyInvalid):
+            if isinstance(exc, gemini_analyzer.GeminiBusy):
+                messagebox.showwarning("Gemini ist ausgelastet", str(exc))
+            elif isinstance(exc, gemini_analyzer.KeyInvalid):
                 messagebox.showerror("Gemini", f"Google hat den gespeicherten Schlüssel abgelehnt. "
                                      f"Bitte unter Einstellungen einen neuen eintragen.\n\n{exc}")
             else:
