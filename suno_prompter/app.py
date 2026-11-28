@@ -1,0 +1,358 @@
+"""Oberfläche des Suno-Prompters (tkinter)."""
+from __future__ import annotations
+
+import shutil
+import threading
+import tkinter as tk
+import webbrowser
+from concurrent.futures import Future
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from . import credentials, gemini_analyzer
+from .config import Settings, app_dir, browser_profile_dir
+from .styles import STYLES
+from .suno_browser import NeedLogin, SunoBrowser
+
+LANGUAGES = ["Deutsch", "Englisch", "Französisch", "Italienisch", "Spanisch", "Schweizerdeutsch"]
+AI_STUDIO_URL = "https://aistudio.google.com/apikey"
+
+
+class App(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("Suno-Prompter – Begleitung zur Klavieraufnahme")
+        self.geometry("980x860")
+        self.minsize(820, 700)
+        self.settings = Settings.load()
+        self.suno: SunoBrowser | None = None
+        self.result: gemini_analyzer.PromptResult | None = None
+
+        self._build_menu()
+        self._build_ui()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.after(300, self._ensure_api_key)
+
+    # ------------------------------------------------------------------ UI
+    def _build_menu(self) -> None:
+        menubar = tk.Menu(self)
+        m = tk.Menu(menubar, tearoff=False)
+        m.add_command(label="Gemini-API-Schlüssel ändern …", command=lambda: self._ask_api_key(force=True))
+        m.add_command(label="Gemini-API-Schlüssel löschen", command=self._delete_api_key)
+        m.add_command(label="Gemini-Modell ändern …", command=self._change_model)
+        m.add_separator()
+        m.add_command(label="Suno-Anmeldung zurücksetzen", command=self._reset_suno_login)
+        m.add_command(label="Suno-Seite prüfen (Diagnose)", command=self._diagnose)
+        m.add_command(label="Einstellungsordner öffnen", command=lambda: webbrowser.open(app_dir().as_uri()))
+        menubar.add_cascade(label="Einstellungen", menu=m)
+        self.config(menu=menubar)
+
+    def _build_ui(self) -> None:
+        pad = {"padx": 8, "pady": 4}
+        root = ttk.Frame(self, padding=10)
+        root.pack(fill="both", expand=True)
+        root.columnconfigure(1, weight=1)
+
+        # Datei
+        ttk.Label(root, text="Klavieraufnahme:").grid(row=0, column=0, sticky="w", **pad)
+        self.file_var = tk.StringVar()
+        ttk.Entry(root, textvariable=self.file_var).grid(row=0, column=1, sticky="ew", **pad)
+        ttk.Button(root, text="Durchsuchen …", command=self._choose_file).grid(row=0, column=2, **pad)
+
+        # Stil
+        ttk.Label(root, text="Begleitstil:").grid(row=1, column=0, sticky="w", **pad)
+        self.style_var = tk.StringVar(value=self.settings.last_style if self.settings.last_style in STYLES else "Jazz-Trio")
+        style_box = ttk.Combobox(root, textvariable=self.style_var, values=list(STYLES), state="readonly")
+        style_box.grid(row=1, column=1, sticky="ew", **pad)
+        style_box.bind("<<ComboboxSelected>>", lambda e: self._toggle_custom())
+
+        ttk.Label(root, text="Eigener Stil:").grid(row=2, column=0, sticky="w", **pad)
+        self.custom_var = tk.StringVar()
+        self.custom_entry = ttk.Entry(root, textvariable=self.custom_var)
+        self.custom_entry.grid(row=2, column=1, columnspan=2, sticky="ew", **pad)
+
+        opts = ttk.Frame(root)
+        opts.grid(row=3, column=1, columnspan=2, sticky="w", **pad)
+        self.instrumental_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(opts, text="Instrumental (ohne Gesang)", variable=self.instrumental_var,
+                        command=self._toggle_custom).pack(side="left")
+        ttk.Label(opts, text="   Sprache für Gesang:").pack(side="left")
+        self.lang_var = tk.StringVar(value=self.settings.lyrics_language)
+        self.lang_box = ttk.Combobox(opts, textvariable=self.lang_var, values=LANGUAGES, width=18)
+        self.lang_box.pack(side="left")
+
+        ttk.Label(root, text="Zusätzliche Wünsche:").grid(row=4, column=0, sticky="w", **pad)
+        self.extra_var = tk.StringVar()
+        ttk.Entry(root, textvariable=self.extra_var).grid(row=4, column=1, columnspan=2, sticky="ew", **pad)
+
+        self.analyze_btn = ttk.Button(root, text="Mit Gemini analysieren und Prompt erstellen", command=self._analyze)
+        self.analyze_btn.grid(row=5, column=1, sticky="w", **pad)
+
+        ttk.Separator(root).grid(row=6, column=0, columnspan=3, sticky="ew", pady=8)
+
+        # Ergebnis
+        ttk.Label(root, text="Analyse:").grid(row=7, column=0, sticky="nw", **pad)
+        self.analysis_var = tk.StringVar(value="–")
+        ttk.Label(root, textvariable=self.analysis_var, wraplength=760, justify="left").grid(
+            row=7, column=1, columnspan=2, sticky="w", **pad)
+
+        ttk.Label(root, text="Titel:").grid(row=8, column=0, sticky="w", **pad)
+        self.title_var = tk.StringVar()
+        ttk.Entry(root, textvariable=self.title_var).grid(row=8, column=1, sticky="ew", **pad)
+        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self.title_var.get())).grid(row=8, column=2, **pad)
+
+        ttk.Label(root, text="Style:").grid(row=9, column=0, sticky="nw", **pad)
+        self.style_text = tk.Text(root, height=5, wrap="word")
+        self.style_text.grid(row=9, column=1, sticky="nsew", **pad)
+        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self._text(self.style_text))).grid(row=9, column=2, sticky="n", **pad)
+
+        ttk.Label(root, text="Lyrics:").grid(row=10, column=0, sticky="nw", **pad)
+        self.lyrics_text = tk.Text(root, height=14, wrap="word")
+        self.lyrics_text.grid(row=10, column=1, sticky="nsew", **pad)
+        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self._text(self.lyrics_text))).grid(row=10, column=2, sticky="n", **pad)
+        root.rowconfigure(10, weight=1)
+
+        self.hint_var = tk.StringVar()
+        ttk.Label(root, textvariable=self.hint_var, wraplength=760, foreground="#555").grid(
+            row=11, column=1, columnspan=2, sticky="w", **pad)
+
+        # Suno
+        bar = ttk.Frame(root)
+        bar.grid(row=12, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        ttk.Button(bar, text="Suno öffnen / anmelden", command=self._open_suno).pack(side="left", padx=4)
+        ttk.Button(bar, text="1. Audio hochladen", command=self._upload).pack(side="left", padx=4)
+        ttk.Button(bar, text="2. Felder ausfüllen", command=self._fill).pack(side="left", padx=4)
+        ttk.Button(bar, text="Alles an Suno senden", command=self._send_all).pack(side="left", padx=4)
+
+        self.status_var = tk.StringVar(value="Bereit.")
+        ttk.Label(self, textvariable=self.status_var, relief="sunken", anchor="w", padding=4).pack(fill="x", side="bottom")
+        self._toggle_custom()
+
+    # ------------------------------------------------------------- helpers
+    def _status(self, text: str) -> None:
+        self.status_var.set(text)
+
+    @staticmethod
+    def _text(widget: tk.Text) -> str:
+        return widget.get("1.0", "end").strip()
+
+    @staticmethod
+    def _set_text(widget: tk.Text, value: str) -> None:
+        widget.delete("1.0", "end")
+        widget.insert("1.0", value)
+
+    def _copy(self, value: str) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(value)
+        self._status("In die Zwischenablage kopiert.")
+
+    def _toggle_custom(self) -> None:
+        self.custom_entry.configure(state="normal" if self.style_var.get() == "Eigener Stil" else "disabled")
+        self.lang_box.configure(state="disabled" if self.instrumental_var.get() else "normal")
+
+    def _wait(self, fut: Future, on_ok, on_err=None) -> None:
+        """Wartet ohne die Oberfläche zu blockieren."""
+        if not fut.done():
+            self.after(200, lambda: self._wait(fut, on_ok, on_err))
+            return
+        exc = fut.exception()
+        if exc is None:
+            on_ok(fut.result())
+        elif on_err is not None:
+            on_err(exc)
+        else:
+            self._status("Fehler.")
+            messagebox.showerror("Fehler", str(exc))
+
+    def _run_bg(self, fn, *args) -> Future:
+        fut: Future = Future()
+
+        def worker():
+            try:
+                fut.set_result(fn(*args))
+            except Exception as exc:
+                fut.set_exception(exc)
+        threading.Thread(target=worker, daemon=True).start()
+        return fut
+
+    # --------------------------------------------------------- credentials
+    def _ensure_api_key(self) -> None:
+        if not credentials.get_gemini_key():
+            self._ask_api_key(force=False)
+
+    def _ask_api_key(self, force: bool) -> None:
+        if not force:
+            if messagebox.askyesno(
+                "Gemini-API-Schlüssel",
+                "Für die Analyse wird einmalig ein Gemini-API-Schlüssel benötigt.\n\n"
+                "Soll Google AI Studio geöffnet werden, um einen kostenlosen Schlüssel zu erstellen?",
+            ):
+                webbrowser.open(AI_STUDIO_URL)
+        key = simpledialog.askstring("Gemini-API-Schlüssel", "API-Schlüssel einfügen:", show="*", parent=self)
+        if not key:
+            return
+        self._status("Prüfe Schlüssel …")
+
+        def ok(_):
+            credentials.set_gemini_key(key)
+            self._status("Schlüssel gespeichert (Windows-Anmeldeinformationsverwaltung).")
+            messagebox.showinfo("Gemini", "Der Schlüssel funktioniert und wurde sicher gespeichert.")
+
+        def err(exc):
+            self._status("Schlüssel ungültig.")
+            messagebox.showerror("Gemini", f"Der Schlüssel wurde nicht akzeptiert:\n{exc}")
+
+        self._wait(self._run_bg(gemini_analyzer.check_key, key.strip(), self.settings.gemini_model), ok, err)
+
+    def _delete_api_key(self) -> None:
+        if messagebox.askyesno("Löschen", "Gespeicherten Gemini-Schlüssel wirklich löschen?"):
+            credentials.delete_gemini_key()
+            self._status("Gemini-Schlüssel gelöscht.")
+
+    def _change_model(self) -> None:
+        model = simpledialog.askstring("Gemini-Modell", "Modellname:", initialvalue=self.settings.gemini_model, parent=self)
+        if model:
+            self.settings.gemini_model = model.strip()
+            self.settings.save()
+
+    def _reset_suno_login(self) -> None:
+        if not messagebox.askyesno("Suno", "Gespeicherte Suno-Anmeldung löschen? Du musst dich danach neu anmelden."):
+            return
+        if self.suno:
+            self.suno.close()
+            self.suno = None
+        shutil.rmtree(browser_profile_dir(), ignore_errors=True)
+        self._status("Suno-Anmeldung zurückgesetzt.")
+
+    # ------------------------------------------------------------ actions
+    def _choose_file(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Klavieraufnahme wählen",
+            initialdir=self.settings.last_dir or str(Path.home()),
+            filetypes=[("Audio", "*.mp3 *.wav"), ("Alle Dateien", "*.*")],
+        )
+        if path:
+            self.file_var.set(path)
+            self.settings.last_dir = str(Path(path).parent)
+            self.settings.save()
+
+    def _analyze(self) -> None:
+        key = credentials.get_gemini_key()
+        if not key:
+            self._ask_api_key(force=False)
+            return
+        path = self.file_var.get().strip()
+        if not path or not Path(path).exists():
+            messagebox.showwarning("Datei", "Bitte zuerst eine MP3- oder WAV-Datei wählen.")
+            return
+        style = self.style_var.get()
+        self.settings.last_style = style
+        self.settings.lyrics_language = self.lang_var.get()
+        self.settings.save()
+        self.analyze_btn.configure(state="disabled")
+        self._status("Gemini hört zu und analysiert … (kann 20 bis 60 Sekunden dauern)")
+        fut = self._run_bg(
+            gemini_analyzer.analyze, key, self.settings.gemini_model, path, style, STYLES.get(style, ""),
+            self.custom_var.get(), self.instrumental_var.get(), self.lang_var.get(), self.extra_var.get(),
+        )
+
+        def ok(res: gemini_analyzer.PromptResult):
+            self.analyze_btn.configure(state="normal")
+            self.result = res
+            a = res.analyse
+            self.analysis_var.set(
+                f"Tonart {a.get('tonart', '?')} · {a.get('tempo_bpm', '?')} BPM · {a.get('taktart', '?')} · "
+                f"{a.get('stimmung', '')}\nForm: {a.get('form', '')}"
+                + (f"\nHarmonik: {a['harmonik']}" if a.get("harmonik") else "")
+            )
+            self.title_var.set(res.titel)
+            self._set_text(self.style_text, res.style)
+            self._set_text(self.lyrics_text, res.lyrics)
+            self.hint_var.set(res.hinweise)
+            self._status("Prompt erstellt. Du kannst die Felder vor dem Senden noch anpassen.")
+
+        def err(exc):
+            self.analyze_btn.configure(state="normal")
+            self._status("Analyse fehlgeschlagen.")
+            messagebox.showerror("Gemini", f"Die Analyse ist fehlgeschlagen:\n{exc}")
+
+        self._wait(fut, ok, err)
+
+    def _browser(self) -> SunoBrowser:
+        if self.suno is None:
+            self.suno = SunoBrowser(self.settings.browser_channel, self.settings.suno_selectors)
+        return self.suno
+
+    def _suno_error(self, exc) -> None:
+        if isinstance(exc, NeedLogin):
+            self._status("Bitte bei Suno anmelden.")
+            messagebox.showinfo("Suno", str(exc))
+        else:
+            self._status("Suno-Schritt fehlgeschlagen.")
+            messagebox.showerror(
+                "Suno", f"{exc}\n\nDu kannst Titel, Style und Lyrics jederzeit über 'Kopieren' von Hand einfügen.")
+
+    def _open_suno(self) -> None:
+        self._status("Öffne Suno …")
+        self._wait(self._browser().open(),
+                   lambda _: self._status("Suno ist geöffnet. Beim ersten Mal bitte im Browserfenster anmelden."),
+                   self._suno_error)
+
+    def _upload(self, then=None) -> None:
+        path = self.file_var.get().strip()
+        if not path:
+            messagebox.showwarning("Datei", "Bitte zuerst eine Datei wählen.")
+            return
+        self._status("Lade Audio zu Suno hoch …")
+
+        def ok(_):
+            self._status("Audio übergeben. Bitte den Upload-Dialog in Suno bestätigen.")
+            if then:
+                then()
+
+        self._wait(self._browser().upload(path), ok, self._suno_error)
+
+    def _fill(self) -> None:
+        title, style, lyrics = self.title_var.get(), self._text(self.style_text), self._text(self.lyrics_text)
+        if not (title or style or lyrics):
+            messagebox.showwarning("Leer", "Bitte zuerst einen Prompt erstellen.")
+            return
+        self._status("Fülle Suno-Felder aus …")
+
+        def ok(res: dict):
+            names = {"title": "Titel", "style": "Style", "lyrics": "Lyrics"}
+            missing = [names[k] for k, v in res.items() if not v]
+            if missing:
+                self._status("Nicht alle Felder gefunden.")
+                messagebox.showwarning(
+                    "Suno", "Diese Felder wurden nicht gefunden: " + ", ".join(missing)
+                    + ".\nBitte über 'Kopieren' von Hand einfügen und unter Einstellungen 'Suno-Seite prüfen' ausführen.")
+            else:
+                self._status("Fertig. Prüfe die Eingaben in Suno und klicke dort selbst auf 'Create'.")
+
+        self._wait(self._browser().fill(title, style, lyrics), ok, self._suno_error)
+
+    def _send_all(self) -> None:
+        def after_upload():
+            messagebox.showinfo(
+                "Suno",
+                "Die Datei wurde an Suno übergeben.\n\nBitte im Suno-Fenster den Upload-Dialog abschließen "
+                "(z. B. Nutzungsbedingungen bestätigen, Ausschnitt wählen, 'Cover' oder 'Add Instrumental' wählen).\n\n"
+                "Klicke danach hier auf OK, dann werden Titel, Style und Lyrics eingetragen.")
+            self._fill()
+        self._upload(then=after_upload)
+
+    def _diagnose(self) -> None:
+        self._wait(self._browser().diagnose(),
+                   lambda p: messagebox.showinfo("Diagnose", f"Gespeichert unter:\n{p}\n\nSchick mir den Inhalt, "
+                                                 "dann passe ich die Felderkennung an."),
+                   self._suno_error)
+
+    def _on_close(self) -> None:
+        if self.suno:
+            self.suno.close()
+        self.destroy()
+
+
+def main() -> None:
+    App().mainloop()
