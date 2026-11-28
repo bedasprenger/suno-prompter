@@ -30,6 +30,7 @@ SETTINGS_FILE = "einstellungen.json"
 class Settings:
     gemini_model: str = "auto"  # "auto" = neuestes verfügbares Flash-Modell
     browser_channel: str = "msedge"  # "msedge" ist auf Windows 11 vorinstalliert, alternativ "chrome"
+    browser_path: str = ""  # optional: voller Pfad zu msedge.exe / chrome.exe
     lyrics_language: str = "Deutsch"
     last_style: str = "Jazz-Trio"
     last_dir: str = ""

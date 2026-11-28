@@ -10,8 +10,8 @@ lädt es die Aufnahme in Suno hoch und trägt die Felder ein. Auf „Create“ k
 2. Das Programm fragt nach dem **Gemini-API-Schlüssel**. Diesen bekommst du kostenlos unter
    https://aistudio.google.com/apikey (mit deinem Google-Konto anmelden, „Create API key“).
    Der Schlüssel wird in der Windows-Anmeldeinformationsverwaltung gespeichert, nicht in einer Datei.
-3. **„Suno öffnen / anmelden“** klicken. Es öffnet sich ein eigenes Edge-Fenster. Dort einmal bei Suno
-   anmelden. Die Anmeldung bleibt in einem eigenen Browserprofil gespeichert
+3. **„Suno öffnen / anmelden“** klicken. Es öffnet sich ein eigenes, ganz normal gestartetes Edge-Fenster.
+   Dort einmal bei Suno anmelden (auch „Mit Google anmelden“ funktioniert). Die Anmeldung bleibt in einem eigenen Browserprofil gespeichert
    (`%APPDATA%\SunoPrompter\suno-browserprofil`), ein Passwort wird nicht gespeichert.
 
 ## Benutzung

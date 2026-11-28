@@ -1,5 +1,9 @@
 """Halbautomatische Steuerung von suno.com über Playwright und den installierten Edge-Browser.
 
+Edge wird als normaler Prozess gestartet (ohne --enable-automation oder --no-sandbox) und Playwright
+hängt sich nur über den Debug-Port an. Sonst blockiert Google die Anmeldung mit
+"Dieser Browser oder diese App ist unter Umständen nicht sicher".
+
 Suno hat keine offizielle API. Dieses Modul öffnet ein eigenes Browserfenster mit einem
 eigenen Profil, damit die Suno-Anmeldung erhalten bleibt. Es lädt die Audiodatei hoch und
 füllt Titel, Style und Lyrics aus. Auf "Create" klickt immer der Nutzer selbst.
@@ -9,9 +13,16 @@ eigenen Worker-Thread mit Auftragswarteschlange.
 """
 from __future__ import annotations
 
+import json
+import os
 import queue
 import re
+import shutil
+import socket
+import subprocess
 import threading
+import time
+import urllib.request
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -59,6 +70,43 @@ DEFAULT_SELECTORS: dict[str, list[str]] = {
 }
 
 
+def find_browser(channel: str = "msedge", explicit_path: str = "") -> str | None:
+    """Sucht die exe von Edge (oder Chrome) auf Windows."""
+    if explicit_path and Path(explicit_path).exists():
+        return explicit_path
+    roots = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    rel = {
+        "msedge": [r"Microsoft\Edge\Application\msedge.exe"],
+        "chrome": [r"Google\Chrome\Application\chrome.exe"],
+    }
+    order = [channel] + [c for c in rel if c != channel]
+    for ch in order:
+        for root in roots:
+            for r in rel.get(ch, []):
+                cand = Path(root) / r if root else None
+                if cand and cand.exists():
+                    return str(cand)
+    for name in ("msedge", "chrome", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _cdp_alive(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 class SunoError(Exception):
     pass
 
@@ -68,8 +116,9 @@ class NeedLogin(SunoError):
 
 
 class SunoBrowser:
-    def __init__(self, channel: str = "msedge", extra_selectors: dict | None = None):
+    def __init__(self, channel: str = "msedge", extra_selectors: dict | None = None, browser_path: str = ""):
         self.channel = channel
+        self.browser_path = browser_path
         self.selectors = {k: list(v) for k, v in DEFAULT_SELECTORS.items()}
         for key, values in (extra_selectors or {}).items():
             if isinstance(values, str):
@@ -79,6 +128,7 @@ class SunoBrowser:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         self._pw = None
+        self._browser = None
         self._ctx = None
 
     # ---- öffentliche API (thread-sicher, liefert Futures) ----
@@ -113,31 +163,73 @@ class SunoBrowser:
                 fut.set_result(fn(*args))
             except Exception as exc:  # an die Oberfläche weiterreichen
                 fut.set_exception(exc)
+        # Nur die Verbindung trennen, das Edge-Fenster bleibt für den Nutzer offen.
         try:
-            if self._ctx:
-                self._ctx.close()
+            if self._browser:
+                self._browser.close()
             if self._pw:
                 self._pw.stop()
         except Exception:
             pass
 
+    def _port_file(self) -> Path:
+        return app_dir() / "edge_port.json"
+
+    def _start_browser(self) -> int:
+        """Startet Edge ganz normal (ohne Automatisierungs-Flags) mit eigenem Profil und Debug-Port.
+
+        So lässt Google die Anmeldung zu, weil der Browser nicht als ferngesteuert markiert ist.
+        """
+        try:
+            port = json.loads(self._port_file().read_text())["port"]
+            if _cdp_alive(port):
+                return port
+        except Exception:
+            pass
+        exe = find_browser(self.channel, self.browser_path)
+        if not exe:
+            raise SunoError("Microsoft Edge wurde nicht gefunden. Bitte Edge installieren.")
+        port = _free_port()
+        args = [
+            exe,
+            f"--user-data-dir={browser_profile_dir()}",
+            f"--remote-debugging-port={port}",
+            "--remote-allow-origins=http://127.0.0.1",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--start-maximized",
+            CREATE_URL,
+        ]
+        # Nur für Tests unter Linux (z. B. als root nötig); im normalen Betrieb leer.
+        extra = os.environ.get("SUNO_PROMPTER_TEST_BROWSER_ARGS", "").split()
+        args[1:1] = extra
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(args, creationflags=flags, close_fds=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if _cdp_alive(port):
+                self._port_file().write_text(json.dumps({"port": port}))
+                return port
+            time.sleep(0.3)
+        raise SunoError(
+            "Edge wurde gestartet, aber das Programm konnte sich nicht verbinden. "
+            "Bitte alle Fenster dieses Suno-Edge schließen und erneut versuchen."
+        )
+
     def _page(self):
+        if self._browser is not None and not self._browser.is_connected():
+            self._browser = self._ctx = None
         if self._ctx is None:
             from playwright.sync_api import sync_playwright
-            self._pw = sync_playwright().start()
+            if self._pw is None:
+                self._pw = sync_playwright().start()
+            port = self._start_browser()
             try:
-                self._ctx = self._pw.chromium.launch_persistent_context(
-                    str(browser_profile_dir()),
-                    channel=self.channel or None,
-                    headless=False,
-                    no_viewport=True,
-                    args=["--start-maximized"],
-                )
+                self._browser = self._pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             except Exception as exc:
-                raise SunoError(
-                    f"Der Browser '{self.channel}' konnte nicht gestartet werden. "
-                    f"Ist Microsoft Edge installiert? Details: {exc}"
-                ) from exc
+                raise SunoError(f"Verbindung zu Edge fehlgeschlagen: {exc}") from exc
+            self._ctx = self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
         pages = [p for p in self._ctx.pages if not p.is_closed()]
         if not pages:
             return self._ctx.new_page()

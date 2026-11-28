@@ -321,7 +321,8 @@ class App(tk.Tk):
 
     def _browser(self) -> SunoBrowser:
         if self.suno is None:
-            self.suno = SunoBrowser(self.settings.browser_channel, self.settings.suno_selectors)
+            self.suno = SunoBrowser(self.settings.browser_channel, self.settings.suno_selectors,
+                                    self.settings.browser_path)
         return self.suno
 
     def _suno_error(self, exc) -> None:
