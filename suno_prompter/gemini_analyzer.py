@@ -1,13 +1,27 @@
 """Analyse der Klavieraufnahme mit Gemini und Erzeugung von Titel, Style und Lyrics."""
 from __future__ import annotations
 
+import json
 import mimetypes
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
+
+AUTO = "auto"
+# Werden probiert, wenn das eingestellte Modell nicht (mehr) verfügbar ist.
+FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3-flash", "gemini-2.5-flash"]
+
+
+class KeyInvalid(Exception):
+    """Der API-Schlüssel wird von Google abgelehnt."""
+
+
+class ModelUnavailable(Exception):
+    """Kein passendes Gemini-Modell erreichbar."""
 
 # Suno-Grenzen (Stand 2026, bei Bedarf anpassen)
 MAX_TITLE = 80
@@ -48,6 +62,93 @@ class PromptResult:
     style: str
     lyrics: str
     hinweise: str
+    modell: str = ""
+
+
+def _err_text(exc: Exception) -> str:
+    return f"{getattr(exc, 'message', '') or ''} {exc}"
+
+
+def _is_model_error(exc: Exception) -> bool:
+    if not isinstance(exc, errors.ClientError):
+        return False
+    text = _err_text(exc).lower()
+    return exc.code == 404 or ("model" in text and ("not found" in text or "not supported" in text
+                                                     or "no longer available" in text))
+
+
+def _is_key_error(exc: Exception) -> bool:
+    if not isinstance(exc, errors.ClientError):
+        return False
+    text = _err_text(exc).lower()
+    return exc.code in (401, 403) or "api key" in text or "api_key" in text
+
+
+def _suggested_model(exc: Exception) -> str | None:
+    m = re.search(r"use\s+models/([\w.\-]+)", _err_text(exc))
+    return m.group(1).rstrip(".") if m else None
+
+
+def _version_key(name: str) -> tuple:
+    m = re.match(r"gemini-(\d+)(?:\.(\d+))?", name)
+    major, minor = (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
+    stable = "preview" not in name and "exp" not in name
+    return (stable, major, minor, name.endswith("-latest"))
+
+
+def discover_models(client: genai.Client) -> list[str]:
+    """Liefert die verfügbaren Flash-Modelle, neueste zuerst."""
+    names = []
+    for model in client.models.list():
+        name = (model.name or "").removeprefix("models/")
+        actions = model.supported_actions or []
+        if actions and "generateContent" not in actions:
+            continue
+        if not re.match(r"gemini-[\d.]+-flash", name):
+            continue
+        if re.search(r"lite|image|tts|audio|live|thinking|embedding|robotics|computer", name):
+            continue
+        names.append(name)
+    return sorted(names, key=_version_key, reverse=True)
+
+
+def _generate(client: genai.Client, preferred: str, contents, config=None):
+    """Ruft Gemini auf und weicht bei nicht verfügbaren Modellen automatisch aus.
+
+    Gibt (Antwort, benutztes Modell) zurück.
+    """
+    tried: list[str] = []
+    queue = [preferred] if preferred and preferred != AUTO else []
+    discovered = False
+    last_exc: Exception | None = None
+    while True:
+        if not queue and not discovered:
+            discovered = True
+            try:
+                queue.extend(discover_models(client))
+            except errors.ClientError as exc:
+                if _is_key_error(exc):
+                    raise KeyInvalid(str(exc)) from exc
+            queue.extend(FALLBACK_MODELS)
+        queue = [m for m in queue if m not in tried]
+        if not queue:
+            break
+        model = queue.pop(0)
+        tried.append(model)
+        try:
+            return client.models.generate_content(model=model, contents=contents, config=config), model
+        except errors.ClientError as exc:
+            if _is_key_error(exc) and not _is_model_error(exc):
+                raise KeyInvalid(str(exc)) from exc
+            if not _is_model_error(exc):
+                raise
+            last_exc = exc
+            hint = _suggested_model(exc)
+            if hint and hint not in tried:
+                queue.insert(0, hint)
+    raise ModelUnavailable(
+        "Kein passendes Gemini-Modell erreichbar (probiert: " + ", ".join(tried) + f"). Letzter Fehler: {last_exc}"
+    )
 
 
 def _build_instruction(style_name: str, style_hint: str, custom_style: str,
@@ -112,9 +213,9 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     client = genai.Client(api_key=api_key)
     audio = _audio_part(client, path)
     instruction = _build_instruction(style_name, style_hint, custom_style, instrumental, language, extra)
-    response = client.models.generate_content(
-        model=model,
-        contents=[audio, instruction],
+    response, used = _generate(
+        client, model,
+        [audio, instruction],
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=RESPONSE_SCHEMA,
@@ -123,7 +224,6 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     )
     data = response.parsed if isinstance(response.parsed, dict) else None
     if data is None:
-        import json
         data = json.loads(response.text)
     return PromptResult(
         analyse=data.get("analyse", {}),
@@ -131,10 +231,16 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
         style=data.get("style", "")[:MAX_STYLE],
         lyrics=data.get("lyrics", "")[:MAX_LYRICS],
         hinweise=data.get("hinweise", ""),
+        modell=used,
     )
 
 
-def check_key(api_key: str, model: str) -> None:
-    """Kurzer Test, ob Schlüssel und Modell funktionieren. Wirft bei Fehlern."""
+def check_key(api_key: str, model: str) -> str:
+    """Prüft Schlüssel und sucht ein funktionierendes Modell. Gibt dessen Namen zurück.
+
+    Wirft KeyInvalid, wenn der Schlüssel abgelehnt wird, und ModelUnavailable,
+    wenn der Schlüssel gültig ist, aber kein Modell antwortet.
+    """
     client = genai.Client(api_key=api_key)
-    client.models.generate_content(model=model, contents="Antworte nur mit OK.")
+    _, used = _generate(client, model, "Antworte nur mit OK.")
+    return used

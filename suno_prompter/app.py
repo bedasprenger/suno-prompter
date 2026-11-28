@@ -193,14 +193,26 @@ class App(tk.Tk):
             return
         self._status("Prüfe Schlüssel …")
 
-        def ok(_):
+        def ok(model: str):
             credentials.set_gemini_key(key)
-            self._status("Schlüssel gespeichert (Windows-Anmeldeinformationsverwaltung).")
-            messagebox.showinfo("Gemini", "Der Schlüssel funktioniert und wurde sicher gespeichert.")
+            self._remember_model(model)
+            self._status(f"Schlüssel gespeichert (Windows-Anmeldeinformationsverwaltung). Modell: {model}")
+            messagebox.showinfo("Gemini", f"Der Schlüssel funktioniert und wurde sicher gespeichert.\nModell: {model}")
 
         def err(exc):
-            self._status("Schlüssel ungültig.")
-            messagebox.showerror("Gemini", f"Der Schlüssel wurde nicht akzeptiert:\n{exc}")
+            if isinstance(exc, gemini_analyzer.KeyInvalid):
+                self._status("Schlüssel ungültig.")
+                messagebox.showerror("Gemini", f"Google hat den Schlüssel abgelehnt:\n{exc}")
+            elif isinstance(exc, gemini_analyzer.ModelUnavailable):
+                credentials.set_gemini_key(key)
+                self._status("Schlüssel gespeichert, aber kein Gemini-Modell erreichbar.")
+                messagebox.showwarning(
+                    "Gemini", "Der Schlüssel wurde gespeichert, aber kein Gemini-Modell hat geantwortet. "
+                    "Unter Einstellungen → 'Gemini-Modell ändern' kann ein Modellname eingetragen werden.\n\n"
+                    f"{exc}")
+            else:
+                self._status("Prüfung fehlgeschlagen.")
+                messagebox.showerror("Gemini", f"Die Prüfung ist fehlgeschlagen (Netzwerk oder Dienst):\n{exc}")
 
         self._wait(self._run_bg(gemini_analyzer.check_key, key.strip(), self.settings.gemini_model), ok, err)
 
@@ -209,8 +221,15 @@ class App(tk.Tk):
             credentials.delete_gemini_key()
             self._status("Gemini-Schlüssel gelöscht.")
 
+    def _remember_model(self, model: str) -> None:
+        if model and model != self.settings.gemini_model:
+            self.settings.gemini_model = model
+            self.settings.save()
+
     def _change_model(self) -> None:
-        model = simpledialog.askstring("Gemini-Modell", "Modellname:", initialvalue=self.settings.gemini_model, parent=self)
+        model = simpledialog.askstring(
+            "Gemini-Modell", "Modellname (oder 'auto' für das neueste verfügbare Flash-Modell):",
+            initialvalue=self.settings.gemini_model, parent=self)
         if model:
             self.settings.gemini_model = model.strip()
             self.settings.save()
@@ -259,6 +278,7 @@ class App(tk.Tk):
         def ok(res: gemini_analyzer.PromptResult):
             self.analyze_btn.configure(state="normal")
             self.result = res
+            self._remember_model(res.modell)
             a = res.analyse
             self.analysis_var.set(
                 f"Tonart {a.get('tonart', '?')} · {a.get('tempo_bpm', '?')} BPM · {a.get('taktart', '?')} · "
@@ -269,12 +289,16 @@ class App(tk.Tk):
             self._set_text(self.style_text, res.style)
             self._set_text(self.lyrics_text, res.lyrics)
             self.hint_var.set(res.hinweise)
-            self._status("Prompt erstellt. Du kannst die Felder vor dem Senden noch anpassen.")
+            self._status(f"Prompt erstellt ({res.modell}). Du kannst die Felder vor dem Senden noch anpassen.")
 
         def err(exc):
             self.analyze_btn.configure(state="normal")
             self._status("Analyse fehlgeschlagen.")
-            messagebox.showerror("Gemini", f"Die Analyse ist fehlgeschlagen:\n{exc}")
+            if isinstance(exc, gemini_analyzer.KeyInvalid):
+                messagebox.showerror("Gemini", f"Google hat den gespeicherten Schlüssel abgelehnt. "
+                                     f"Bitte unter Einstellungen einen neuen eintragen.\n\n{exc}")
+            else:
+                messagebox.showerror("Gemini", f"Die Analyse ist fehlgeschlagen:\n{exc}")
 
         self._wait(fut, ok, err)
 

@@ -30,7 +30,7 @@ außerdem über „Kopieren“ von Hand einfügen.
 ## Einstellungen
 
 Menü **Einstellungen**: Gemini-Schlüssel ändern oder löschen, Gemini-Modell ändern
-(Standard `gemini-2.5-flash`), Suno-Anmeldung zurücksetzen, **Suno-Seite prüfen**.
+(Standard `auto`: das neueste verfügbare Flash-Modell wird automatisch gewählt und gemerkt), Suno-Anmeldung zurücksetzen, **Suno-Seite prüfen**.
 
 Wenn Suno seine Seite umbaut und ein Feld nicht mehr gefunden wird: Suno-Fenster auf der Create-Seite
 offen lassen, „Suno-Seite prüfen“ ausführen und die erzeugte Datei `suno_diagnose.txt` schicken.

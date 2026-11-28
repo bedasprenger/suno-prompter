@@ -28,7 +28,7 @@ SETTINGS_FILE = "einstellungen.json"
 
 @dataclass
 class Settings:
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "auto"  # "auto" = neuestes verfügbares Flash-Modell
     browser_channel: str = "msedge"  # "msedge" ist auf Windows 11 vorinstalliert, alternativ "chrome"
     lyrics_language: str = "Deutsch"
     last_style: str = "Jazz-Trio"
