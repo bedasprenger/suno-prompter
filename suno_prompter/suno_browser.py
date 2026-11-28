@@ -38,8 +38,10 @@ DEFAULT_SELECTORS: dict[str, list[str]] = {
         "role=tab[name=/custom/i]",
         "text=/^Custom$/i",
         "role=button[name=/advanced/i]",
+        "role=tab[name=/advanced/i]",
     ],
     "upload_button": [
+        "role=button[name=/^add audio/i]",
         "role=button[name=/upload audio/i]",
         "role=button[name=/^\\+?\\s*audio$/i]",
         "role=button[name=/upload/i]",
@@ -49,17 +51,30 @@ DEFAULT_SELECTORS: dict[str, list[str]] = {
         "input[type=file]",
     ],
     "lyrics": [
-        "textarea[data-testid*=lyrics i]",
-        "textarea[placeholder*=lyrics i]",
+        "[aria-label='Lyrics editor' i][contenteditable]",
+        "[aria-label='Lyrics editor' i] [contenteditable]",
+        "[aria-label='Lyrics editor' i]",
+        "textarea[data-testid*=lyric i]",
+        "textarea[placeholder*=lyric i]",
         "textarea[placeholder*=songtext i]",
-        "textarea[aria-label*=lyrics i]",
+        "textarea[aria-label*=lyric i]",
+        "[contenteditable=true][data-testid*=lyric i]",
+        "[contenteditable=true][aria-label*=lyric i]",
+        "[contenteditable=true][data-placeholder*=lyric i]",
+        "[role=textbox][aria-label*=lyric i]",
     ],
     "style": [
+        "textarea[aria-label='Styles' i]",
+        "textarea[aria-label='Style' i]",
         "textarea[data-testid*=style i]",
+        "textarea[data-testid*=tags i]",
         "textarea[placeholder*=style i]",
-        "input[placeholder*=style i]",
         "textarea[placeholder*=genre i]",
         "textarea[aria-label*=style i]",
+        "[contenteditable=true][data-testid*=style i]",
+        "[contenteditable=true][aria-label*=style i]",
+        "[contenteditable=true][data-placeholder*=style i]",
+        "[role=textbox][aria-label*=style i]",
     ],
     "title": [
         "input[data-testid*=title i]",
@@ -105,6 +120,45 @@ def _cdp_alive(port: int) -> bool:
             return r.status == 200
     except Exception:
         return False
+
+
+# Überschriften, unter denen Suno die Felder anzeigt (für die Suche ohne Platzhalter)
+HEADINGS = {
+    "lyrics": r"^(lyrics|songtext|text)$",
+    "style": r"^(styles?|style of music|genre|tags)$",
+    "title": r"^(song )?(title|titel)$",
+}
+
+_NEAREST_FIELD_JS = """
+([pattern, anyHeading, marker]) => {
+  const re = new RegExp(pattern, 'i');
+  const anyRe = new RegExp(anyHeading, 'i');
+  const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+  const isLabel = (e, rx) => e.children.length <= 2 && visible(e)
+      && !e.matches('textarea, input, [contenteditable=true]') && rx.test((e.innerText || '').trim());
+  const all = [...document.querySelectorAll('body *')];
+  // nur die innersten passenden Elemente (nicht deren Container)
+  const innermost = list => list.filter(e => !list.some(o => o !== e && e.contains(o)));
+  const labels = innermost(all.filter(e => isLabel(e, re)));
+  const otherLabels = innermost(all.filter(e => isLabel(e, anyRe)));
+  const fields = [...document.querySelectorAll('textarea, input, [contenteditable=true], [contenteditable=""], [role=textbox]')]
+      .filter(f => visible(f) && !['file', 'hidden', 'checkbox', 'radio', 'range', 'button', 'submit'].includes(f.type));
+  for (const label of labels) {
+    const inner = fields.find(f => label.contains(f));
+    if (inner) { inner.setAttribute('data-suno-prompter', marker); return true; }
+    const next = fields.find(f => label.compareDocumentPosition(f) & FOLLOWS);
+    if (!next) continue;
+    // Kein anderer Abschnitt (z. B. "Styles") darf zwischen Überschrift und Feld liegen
+    const between = otherLabels.some(o => o !== label && !o.contains(label) && !label.contains(o)
+        && (label.compareDocumentPosition(o) & FOLLOWS) && (o.compareDocumentPosition(next) & FOLLOWS));
+    if (between) continue;
+    next.setAttribute('data-suno-prompter', marker);
+    return true;
+  }
+  return false;
+}
+"""
 
 
 class SunoError(Exception):
@@ -246,14 +300,21 @@ class SunoBrowser:
         return page.url
 
     def _find(self, page, key: str, timeout_ms: int = 4000, state: str = "visible"):
-        for sel in self.selectors.get(key, []):
-            loc = page.locator(sel).first
-            try:
-                loc.wait_for(state=state, timeout=timeout_ms)
-                return loc
-            except Exception:
-                continue
-        return None
+        """Probiert alle Selektoren für key gleichzeitig, bis einer passt oder die Zeit abläuft."""
+        deadline = time.time() + timeout_ms / 1000
+        while True:
+            for sel in self.selectors.get(key, []):
+                loc = page.locator(sel).first
+                try:
+                    if state == "attached" and loc.count() > 0:
+                        return loc
+                    if state == "visible" and loc.is_visible():
+                        return loc
+                except Exception:
+                    continue
+            if time.time() >= deadline:
+                return None
+            page.wait_for_timeout(200)
 
     def _ensure_create_page(self):
         page = self._page()
@@ -302,31 +363,101 @@ class SunoBrowser:
             file_input.set_input_files(str(path))
             return "hochgeladen"
 
+    def _find_field(self, page, key: str):
+        """Sucht ein Eingabefeld mit mehreren Strategien, robust gegen Umbauten bei Suno."""
+        loc = self._find(page, key, timeout_ms=2500)
+        if loc is not None:
+            return loc
+        names = {"lyrics": r"^(lyrics?( editor)?|songtext)$", "style": r"^(styles?|genre|tags)$", "title": r"title|titel"}
+        # 1. Über sichtbare Beschriftung oder zugänglichen Namen
+        for cand in (page.get_by_label(re.compile(names[key], re.I)),
+                     page.get_by_role("textbox", name=re.compile(names[key], re.I)),
+                     page.get_by_placeholder(re.compile(names[key], re.I))):
+            try:
+                c = cand.first
+                if c.is_visible(timeout=500):
+                    return c
+            except Exception:
+                pass
+        # 2. Über die Überschrift des Abschnitts (z. B. "Lyrics", "Styles") und das Feld darunter
+        marker = f"field-{key}"
+        for attempt in range(2):
+            try:
+                if page.evaluate(_NEAREST_FIELD_JS, [HEADINGS[key], "|".join(HEADINGS.values()), marker]):
+                    return page.locator(f"[data-suno-prompter='{marker}']").first
+            except Exception:
+                pass
+            if attempt == 0:
+                # Abschnitt ist evtl. eingeklappt: Überschrift anklicken und erneut suchen
+                try:
+                    head = page.get_by_text(re.compile(HEADINGS[key], re.I)).first
+                    if head.is_visible(timeout=500):
+                        head.click()
+                        page.wait_for_timeout(600)
+                except Exception:
+                    break
+        return None
+
+    @staticmethod
+    def _set_value(loc, value: str) -> bool:
+        page = loc.page
+        loc.scroll_into_view_if_needed(timeout=3000)
+        loc.click(timeout=3000)
+        try:
+            loc.fill(value, timeout=3000)
+        except Exception:
+            # Editoren wie der Suno-Lyrics-Editor: alles markieren, löschen, Text einfügen
+            page.keyboard.press("Control+A")
+            page.keyboard.press("Delete")
+            page.keyboard.insert_text(value)
+        page.wait_for_timeout(200)
+        current = loc.evaluate(
+            "e => { const t = (e.value !== undefined ? e.value : e.innerText) || '';"
+            " return t.replace(/\\s+/g, ' ').trim(); }")
+        probe = " ".join(value.split())[:25]
+        return probe in current
+
     def _fill(self, title: str, style: str, lyrics: str) -> dict:
         page = self._ensure_create_page()
+        page.evaluate("() => document.querySelectorAll('[data-suno-prompter]').forEach(e => e.removeAttribute('data-suno-prompter'))")
         result = {}
         for key, value in (("lyrics", lyrics), ("style", style), ("title", title)):
-            loc = self._find(page, key)
+            loc = self._find_field(page, key)
             if loc is None:
                 result[key] = False
                 continue
             try:
-                loc.scroll_into_view_if_needed(timeout=3000)
-                loc.fill(value)
-                result[key] = True
+                result[key] = self._set_value(loc, value)
             except Exception:
                 result[key] = False
+        if not all(result.values()):
+            try:
+                result["diagnose"] = self._diagnose()
+            except Exception:
+                pass
         return result
 
     def _diagnose(self) -> str:
-        """Schreibt die Eingabefelder der Suno-Seite in eine Datei, um Selektoren anzupassen."""
+        """Schreibt Eingabefelder und Beschriftungen der Suno-Seite in eine Datei und macht einen Screenshot."""
         page = self._page()
         info = page.evaluate(
-            """() => [...document.querySelectorAll('textarea,input,button,[role=tab],[contenteditable=true]')]
-                .map(e => [e.tagName, e.type || '', e.placeholder || '', e.getAttribute('aria-label') || '',
-                           e.getAttribute('data-testid') || '', e.getAttribute('accept') || '',
-                           (e.innerText || '').trim().slice(0, 40)].join(' | '))"""
+            """() => {
+              const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? 'sichtbar' : 'versteckt'; };
+              const fields = [...document.querySelectorAll('textarea,input,button,[role=tab],[role=textbox],[contenteditable]')]
+                .map(e => ['FELD', e.tagName, e.type || '', 'ph=' + (e.placeholder || e.getAttribute('data-placeholder') || ''),
+                           'aria=' + (e.getAttribute('aria-label') || ''), 'testid=' + (e.getAttribute('data-testid') || ''),
+                           'name=' + (e.getAttribute('name') || ''), 'ce=' + (e.getAttribute('contenteditable') || ''),
+                           vis(e), (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 50)].join(' | '));
+              const labels = [...document.querySelectorAll('body *')]
+                .filter(e => e.children.length <= 1 && /^(lyrics|styles?|title|custom|simple|advanced|instrumental)/i.test((e.innerText || '').trim()))
+                .slice(0, 40).map(e => ['TEXT', e.tagName, (e.innerText || '').trim().slice(0, 40), vis(e)].join(' | '));
+              return fields.concat(labels);
+            }"""
         )
         out = app_dir() / "suno_diagnose.txt"
         out.write_text(page.url + "\n" + "\n".join(info), encoding="utf-8")
+        try:
+            page.screenshot(path=str(app_dir() / "suno_diagnose.png"), full_page=True)
+        except Exception:
+            pass
         return str(out)

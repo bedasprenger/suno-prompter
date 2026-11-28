@@ -363,12 +363,17 @@ class App(tk.Tk):
 
         def ok(res: dict):
             names = {"title": "Titel", "style": "Style", "lyrics": "Lyrics"}
-            missing = [names[k] for k, v in res.items() if not v]
+            missing = [label for k, label in names.items() if not res.get(k)]
             if missing:
                 self._status("Nicht alle Felder gefunden.")
+                diag = res.get("diagnose")
+                extra = (f"\n\nEine Diagnose wurde gespeichert:\n{diag}\n(dazu ein Bildschirmfoto suno_diagnose.png)\n"
+                         "Bitte beide Dateien schicken, dann passe ich die Erkennung an.") if diag else ""
                 messagebox.showwarning(
                     "Suno", "Diese Felder wurden nicht gefunden: " + ", ".join(missing)
-                    + ".\nBitte über 'Kopieren' von Hand einfügen und unter Einstellungen 'Suno-Seite prüfen' ausführen.")
+                    + ".\nBitte über 'Kopieren' von Hand einfügen." + extra)
+                if diag:
+                    webbrowser.open(app_dir().as_uri())
             else:
                 self._status("Fertig. Prüfe die Eingaben in Suno und klicke dort selbst auf 'Create'.")
 

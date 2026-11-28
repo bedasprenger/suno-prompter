@@ -1,4 +1,5 @@
 """Prüft den echten Weg von der Oberfläche bis zur Gemini-Anfrage (Gemini selbst ist simuliert)."""
+import gc
 import inspect
 import json
 import os
@@ -62,6 +63,7 @@ class AppFlowTest(unittest.TestCase):
         self.mocks = [p.start() for p in self.patches]
 
     def tearDown(self):
+        gc.collect()  # Tk-Objekte im Hauptthread aufräumen, nicht später in einem anderen Thread
         for p in self.patches:
             p.stop()
         self.env.stop()
