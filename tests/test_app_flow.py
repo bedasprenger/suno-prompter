@@ -20,6 +20,7 @@ from suno_prompter import gemini_analyzer  # noqa: E402
 ANSWER = {
     "analyse": {"tonart": "C-Dur", "tempo_bpm": 92, "taktart": "4/4", "stimmung": "ruhig", "form": "AABA"},
     "titel": "Abendlicht", "style": "jazz trio, brushed drums, 92 bpm", "lyrics": "[Intro]\n[End]",
+    "exclude": "vocals",
     "hinweise": "Cover verwenden.",
 }
 
@@ -42,8 +43,8 @@ class AnalyzeSignatureTest(unittest.TestCase):
     def test_app_call_matches_analyze_signature(self):
         """Die Argumente, die die Oberfläche übergibt, müssen zu analyze() passen."""
         sig = inspect.signature(gemini_analyzer.analyze)
-        sig.bind("key", "auto", "a.mp3", "Jazz-Trio", "hint", "", True, "Deutsch", "", lambda m: None)
-        self.assertIn("progress", sig.parameters)
+        sig.bind("key", "auto", "a.mp3", "Funk – 70s Funk", "hint", custom_style="", instrumental=True,
+                 language="Deutsch", extra="", progress=lambda m: None, tempo_bpm=96, tempo_feel="Half-Time")
 
 
 class AppFlowTest(unittest.TestCase):
@@ -92,6 +93,68 @@ class AppFlowTest(unittest.TestCase):
             self.assertEqual(app.title_var.get(), "Abendlicht")
             self.assertIn("jazz trio", app._text(app.style_text))
             self.assertIn("C-Dur", app.analysis_var.get())
+        finally:
+            app.destroy()
+
+    def test_prompt_contains_rules_tempo_and_substyle(self):
+        seen = {}
+
+        def gen(self, model, contents, config=None):
+            seen["prompt"] = contents[1]
+            return _fake_response()
+
+        app = _make_app()
+        try:
+            app.file_var.set(str(self.audio))
+            app.genre_var.set("ECM / Nordic Jazz")
+            app._on_genre()
+            app.substyle_var.set("Kammerjazz")
+            app.tempo_var.set("84")
+            with mock.patch("google.genai.models.Models.generate_content", gen), \
+                 mock.patch("google.genai.models.Models.list", lambda self, **k: []):
+                app._analyze()
+                deadline = time.time() + 15
+                while "prompt" not in seen or str(app.analyze_btn.cget("state")) == "disabled":
+                    app.update()
+                    if time.time() > deadline:
+                        break
+            prompt = seen["prompt"]
+            self.assertIn("ECM / Nordic Jazz – Kammerjazz", prompt)
+            self.assertIn("84 BPM", prompt)
+            self.assertIn("KEIN Klavier", prompt)
+            self.assertIn("Harmonik", prompt)
+            self.assertIn("piano", app.exclude_var.get())
+        finally:
+            app.destroy()
+
+    def test_new_variant_clears_suno_and_refills_without_upload(self):
+        app = _make_app()
+        try:
+            app.file_var.set(str(self.audio))
+            app.title_var.set("Alt")
+            fake = mock.MagicMock()
+            from concurrent.futures import Future
+
+            def done(value):
+                f = Future()
+                f.set_result(value)
+                return f
+            fake.clear_fields.return_value = done({})
+            fake.fill.return_value = done({"title": True, "style": True, "lyrics": True})
+            app.suno = fake
+            with mock.patch("google.genai.models.Models.generate_content",
+                            lambda self, model, contents, config=None: _fake_response()), \
+                 mock.patch("google.genai.models.Models.list", lambda self, **k: []):
+                app._new_variant()
+                self.assertEqual(app.title_var.get(), "")  # sofort geleert
+                deadline = time.time() + 15
+                while not fake.fill.called and time.time() < deadline:
+                    app.update()
+            fake.clear_fields.assert_called_once()
+            fake.upload.assert_not_called()
+            args = fake.fill.call_args.args
+            self.assertEqual(args[0], "Abendlicht")
+            app.suno = None
         finally:
             app.destroy()
 

@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import credentials, gemini_analyzer
 from .config import Settings, app_dir, browser_profile_dir
-from .styles import STYLES
+from . import styles
 from .suno_browser import NeedLogin, SunoBrowser
 
 LANGUAGES = ["Deutsch", "Englisch", "Französisch", "Italienisch", "Spanisch", "Schweizerdeutsch"]
@@ -22,7 +22,7 @@ class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Suno-Prompter – Begleitung zur Klavieraufnahme")
-        self.geometry("980x860")
+        self.geometry("1060x880")
         self.minsize(820, 700)
         self.settings = Settings.load()
         self.suno: SunoBrowser | None = None
@@ -63,12 +63,22 @@ class App(tk.Tk):
         ttk.Entry(root, textvariable=self.file_var).grid(row=0, column=1, sticky="ew", **pad)
         ttk.Button(root, text="Durchsuchen …", command=self._choose_file).grid(row=0, column=2, **pad)
 
-        # Stil
+        # Stil: Genre + Unterstil
         ttk.Label(root, text="Begleitstil:").grid(row=1, column=0, sticky="w", **pad)
-        self.style_var = tk.StringVar(value=self.settings.last_style if self.settings.last_style in STYLES else "Jazz-Trio")
-        style_box = ttk.Combobox(root, textvariable=self.style_var, values=list(STYLES), state="readonly")
-        style_box.grid(row=1, column=1, sticky="ew", **pad)
-        style_box.bind("<<ComboboxSelected>>", lambda e: self._toggle_custom())
+        style_row = ttk.Frame(root)
+        style_row.grid(row=1, column=1, columnspan=2, sticky="ew", **pad)
+        genre = self.settings.last_genre if self.settings.last_genre in styles.GENRES else "Funk"
+        self.genre_var = tk.StringVar(value=genre)
+        self.genre_box = ttk.Combobox(style_row, textvariable=self.genre_var, values=list(styles.GENRES),
+                                      state="readonly", width=24)
+        self.genre_box.pack(side="left")
+        self.genre_box.bind("<<ComboboxSelected>>", lambda e: self._on_genre())
+        ttk.Label(style_row, text="  Unterstil:").pack(side="left")
+        sub = self.settings.last_substyle if self.settings.last_substyle in styles.substyles(genre) else styles.substyles(genre)[0]
+        self.substyle_var = tk.StringVar(value=sub)
+        self.substyle_box = ttk.Combobox(style_row, textvariable=self.substyle_var, values=styles.substyles(genre),
+                                         state="readonly", width=32)
+        self.substyle_box.pack(side="left", fill="x", expand=True)
 
         ttk.Label(root, text="Eigener Stil:").grid(row=2, column=0, sticky="w", **pad)
         self.custom_var = tk.StringVar()
@@ -80,10 +90,17 @@ class App(tk.Tk):
         self.instrumental_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(opts, text="Instrumental (ohne Gesang)", variable=self.instrumental_var,
                         command=self._toggle_custom).pack(side="left")
-        ttk.Label(opts, text="   Sprache für Gesang:").pack(side="left")
+        ttk.Label(opts, text="  Sprache:").pack(side="left")
         self.lang_var = tk.StringVar(value=self.settings.lyrics_language)
-        self.lang_box = ttk.Combobox(opts, textvariable=self.lang_var, values=LANGUAGES, width=18)
+        self.lang_box = ttk.Combobox(opts, textvariable=self.lang_var, values=LANGUAGES, width=11)
         self.lang_box.pack(side="left")
+        ttk.Label(opts, text="  Tempo BPM (leer = Aufnahme):").pack(side="left")
+        self.tempo_var = tk.StringVar()
+        ttk.Spinbox(opts, textvariable=self.tempo_var, from_=30, to=260, width=6).pack(side="left")
+        ttk.Label(opts, text=" ").pack(side="left")
+        self.feel_var = tk.StringVar(value=styles.TEMPO_FEELS[0])
+        ttk.Combobox(opts, textvariable=self.feel_var, values=styles.TEMPO_FEELS, state="readonly",
+                     width=12).pack(side="left")
 
         ttk.Label(root, text="Zusätzliche Wünsche:").grid(row=4, column=0, sticky="w", **pad)
         self.extra_var = tk.StringVar()
@@ -116,17 +133,23 @@ class App(tk.Tk):
         ttk.Button(root, text="Kopieren", command=lambda: self._copy(self._text(self.lyrics_text))).grid(row=10, column=2, sticky="n", **pad)
         root.rowconfigure(10, weight=1)
 
+        ttk.Label(root, text="Ausschließen:").grid(row=11, column=0, sticky="w", **pad)
+        self.exclude_var = tk.StringVar(value=gemini_analyzer.DEFAULT_EXCLUDE)
+        ttk.Entry(root, textvariable=self.exclude_var).grid(row=11, column=1, sticky="ew", **pad)
+        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self.exclude_var.get())).grid(row=11, column=2, **pad)
+
         self.hint_var = tk.StringVar()
         ttk.Label(root, textvariable=self.hint_var, wraplength=760, foreground="#555").grid(
-            row=11, column=1, columnspan=2, sticky="w", **pad)
+            row=12, column=1, columnspan=2, sticky="w", **pad)
 
         # Suno
         bar = ttk.Frame(root)
-        bar.grid(row=12, column=0, columnspan=3, sticky="ew", pady=(10, 0))
+        bar.grid(row=13, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         ttk.Button(bar, text="Suno öffnen / anmelden", command=self._open_suno).pack(side="left", padx=4)
         ttk.Button(bar, text="1. Audio hochladen", command=self._upload).pack(side="left", padx=4)
         ttk.Button(bar, text="2. Felder ausfüllen", command=self._fill).pack(side="left", padx=4)
         ttk.Button(bar, text="Alles an Suno senden", command=self._send_all).pack(side="left", padx=4)
+        ttk.Button(bar, text="Neue Variante (Audio bleibt)", command=self._new_variant).pack(side="left", padx=4)
 
         self.status_var = tk.StringVar(value="Bereit.")
         ttk.Label(self, textvariable=self.status_var, relief="sunken", anchor="w", padding=4).pack(fill="x", side="bottom")
@@ -150,8 +173,14 @@ class App(tk.Tk):
         self.clipboard_append(value)
         self._status("In die Zwischenablage kopiert.")
 
+    def _on_genre(self) -> None:
+        subs = styles.substyles(self.genre_var.get())
+        self.substyle_box.configure(values=subs)
+        self.substyle_var.set(subs[0] if subs else "")
+        self._toggle_custom()
+
     def _toggle_custom(self) -> None:
-        self.custom_entry.configure(state="normal" if self.style_var.get() == "Eigener Stil" else "disabled")
+        self.custom_entry.configure(state="normal" if self.genre_var.get() == "Eigener Stil" else "disabled")
         self.lang_box.configure(state="disabled" if self.instrumental_var.get() else "normal")
 
     def _wait(self, fut: Future, on_ok, on_err=None) -> None:
@@ -270,7 +299,7 @@ class App(tk.Tk):
             self.settings.last_dir = str(Path(path).parent)
             self.settings.save()
 
-    def _analyze(self) -> None:
+    def _analyze(self, then=None) -> None:
         key = credentials.get_gemini_key()
         if not key:
             self._ask_api_key(force=False)
@@ -279,17 +308,29 @@ class App(tk.Tk):
         if not path or not Path(path).exists():
             messagebox.showwarning("Datei", "Bitte zuerst eine MP3- oder WAV-Datei wählen.")
             return
-        style = self.style_var.get()
-        self.settings.last_style = style
+        genre, sub = self.genre_var.get(), self.substyle_var.get()
+        tempo_txt = self.tempo_var.get().strip()
+        tempo = None
+        if tempo_txt:
+            try:
+                tempo = int(float(tempo_txt.replace(",", ".")))
+            except ValueError:
+                messagebox.showwarning("Tempo", "Bitte eine Zahl (BPM) eingeben oder das Feld leer lassen.")
+                return
+        self.settings.last_genre, self.settings.last_substyle = genre, sub
         self.settings.lyrics_language = self.lang_var.get()
         self.settings.save()
+        style_name = "" if genre == "Eigener Stil" else f"{genre} – {sub}"
         self.analyze_btn.configure(state="disabled")
         self._status("Gemini hört zu und analysiert … (kann 20 bis 60 Sekunden dauern)")
-        fut = self._run_bg(
-            gemini_analyzer.analyze, key, self.settings.gemini_model, path, style, STYLES.get(style, ""),
-            self.custom_var.get(), self.instrumental_var.get(), self.lang_var.get(), self.extra_var.get(),
-            self._progress,
+        # Werte hier im Hauptthread auslesen (Tk darf nicht aus dem Hintergrund-Thread benutzt werden)
+        kwargs = dict(
+            custom_style=self.custom_var.get(), instrumental=self.instrumental_var.get(),
+            language=self.lang_var.get(), extra=self.extra_var.get(), progress=self._progress,
+            tempo_bpm=tempo, tempo_feel=self.feel_var.get(),
         )
+        args = (key, self.settings.gemini_model, path, style_name, styles.hint(genre, sub))
+        fut = self._run_bg(lambda: gemini_analyzer.analyze(*args, **kwargs))
 
         def ok(res: gemini_analyzer.PromptResult):
             self.analyze_btn.configure(state="normal")
@@ -303,8 +344,11 @@ class App(tk.Tk):
             self.title_var.set(res.titel)
             self._set_text(self.style_text, res.style)
             self._set_text(self.lyrics_text, res.lyrics)
+            self.exclude_var.set(res.exclude)
             self.hint_var.set(res.hinweise)
             self._status(f"Prompt erstellt ({res.modell}). Du kannst die Felder vor dem Senden noch anpassen.")
+            if then:
+                then()
 
         def err(exc):
             self.analyze_btn.configure(state="normal")
@@ -377,7 +421,27 @@ class App(tk.Tk):
             else:
                 self._status("Fertig. Prüfe die Eingaben in Suno und klicke dort selbst auf 'Create'.")
 
-        self._wait(self._browser().fill(title, style, lyrics), ok, self._suno_error)
+        self._wait(self._browser().fill(title, style, lyrics, self.exclude_var.get().strip() or None),
+                   ok, self._suno_error)
+
+    def _clear_results(self) -> None:
+        self.result = None
+        self.analysis_var.set("–")
+        self.title_var.set("")
+        self._set_text(self.style_text, "")
+        self._set_text(self.lyrics_text, "")
+        self.hint_var.set("")
+
+    def _new_variant(self) -> None:
+        """Neue Analyse und neue Felder, das Audio in Suno bleibt unverändert."""
+        if not self.file_var.get().strip():
+            messagebox.showwarning("Datei", "Bitte die Klavieraufnahme wählen (sie wird nur an Gemini geschickt).")
+            return
+        self._clear_results()
+        if self.suno is not None:
+            self._status("Leere Titel, Style und Lyrics in Suno …")
+            self._wait(self.suno.clear_fields(), lambda _: None, lambda exc: None)
+        self._analyze(then=self._fill)
 
     def _send_all(self) -> None:
         def after_upload():
@@ -387,7 +451,15 @@ class App(tk.Tk):
                 "(z. B. Nutzungsbedingungen bestätigen, Ausschnitt wählen, 'Cover' oder 'Add Instrumental' wählen).\n\n"
                 "Klicke danach hier auf OK, dann werden Titel, Style und Lyrics eingetragen.")
             self._fill()
-        self._upload(then=after_upload)
+
+        def checked(has_audio: bool):
+            if has_audio and messagebox.askyesno(
+                    "Suno", "In Suno ist bereits ein Audio eingesetzt.\n\nNur die Felder ausfüllen und das Audio behalten?"):
+                self._fill()
+            else:
+                self._upload(then=after_upload)
+
+        self._wait(self._browser().has_audio(), checked, lambda exc: self._upload(then=after_upload))
 
     def _diagnose(self) -> None:
         self._wait(self._browser().diagnose(),

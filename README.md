@@ -16,13 +16,20 @@ lädt es die Aufnahme in Suno hoch und trägt die Felder ein. Auf „Create“ k
 
 ## Benutzung
 
-1. Klavieraufnahme wählen, Begleitstil wählen (oder „Eigener Stil“), optional Gesang und Sprache.
+1. Klavieraufnahme wählen, Genre und Unterstil wählen (oder „Eigener Stil“), optional Tempo in BPM
+   (leer = Tempo der Aufnahme) und Gefühl (Half-Time/Double-Time), optional Gesang und Sprache.
+   Die Begleitung folgt immer Melodie, Harmonik und Form der Aufnahme und enthält kein Klavier und keine
+   Soli, da sie für einen live spielenden Pianisten gedacht ist. „Ausschließen“ wird in Sunos Feld
+   „Exclude styles“ eingetragen.
 2. **„Mit Gemini analysieren und Prompt erstellen“**. Nach 20 bis 60 Sekunden erscheinen Analyse,
    Titel, Style und Lyrics. Alles ist frei editierbar.
 3. **„Alles an Suno senden“**: Die Datei wird hochgeladen. Schließe im Suno-Fenster den Upload-Dialog ab
    (z. B. „Cover“ oder „Add Instrumental“ wählen) und bestätige dann im Programm mit OK.
    Titel, Style und Lyrics werden eingetragen.
 4. In Suno prüfen und selbst auf **Create** klicken.
+
+**Neue Variante (Audio bleibt)**: leert Titel, Style und Lyrics in Suno, analysiert neu mit dem
+aktuell gewählten Stil und füllt die Felder wieder, ohne das Audio erneut hochzuladen.
 
 Die Schritte gehen auch einzeln („1. Audio hochladen“, „2. Felder ausfüllen“). Jedes Feld lässt sich
 außerdem über „Kopieren“ von Hand einfügen.

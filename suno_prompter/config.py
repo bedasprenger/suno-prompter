@@ -32,7 +32,9 @@ class Settings:
     browser_channel: str = "msedge"  # "msedge" ist auf Windows 11 vorinstalliert, alternativ "chrome"
     browser_path: str = ""  # optional: voller Pfad zu msedge.exe / chrome.exe
     lyrics_language: str = "Deutsch"
-    last_style: str = "Jazz-Trio"
+    last_style: str = "Jazz-Trio"  # alt, nicht mehr benutzt
+    last_genre: str = "Funk"
+    last_substyle: str = "70s Funk"
     last_dir: str = ""
     # Optional eigene CSS/Text-Selektoren für Suno, falls Suno die Seite umbaut
     suno_selectors: dict = field(default_factory=dict)

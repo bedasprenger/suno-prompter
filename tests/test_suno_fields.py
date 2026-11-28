@@ -88,6 +88,20 @@ class FieldDetectionTest(unittest.TestCase):
         self._check("variant_suno_2026_11.html")
         self.assertNotIn("jazz trio, 92 bpm", self._values()[1:2])  # nicht in "Exclude styles"
 
+    def test_clear_keeps_audio_and_fills_exclude(self):
+        self._load("variant_suno_2026_11.html")
+        self.assertTrue(self.browser.has_audio().result(timeout=60))
+        res = self.browser.fill("T", "funk, 96 bpm", "[Intro]", "piano, solo").result(timeout=120)
+        self.assertTrue(res.get("exclude"), res)
+        self.assertIn("piano, solo", self._values())
+        res = self.browser.clear_fields().result(timeout=120)
+        self.assertTrue(res["lyrics"] and res["style"] and res["title"], res)
+        values = self._values()
+        self.assertNotIn("funk, 96 bpm", values)
+        self.assertNotIn("[Intro]", values)
+        self.assertNotIn("T", values)
+        self.assertTrue(self.browser.has_audio().result(timeout=60))
+
     def test_collapsed_sections(self):
         self._check("variant_collapsed.html")
 

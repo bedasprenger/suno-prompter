@@ -82,6 +82,19 @@ DEFAULT_SELECTORS: dict[str, list[str]] = {
         "input[placeholder*=titel i]",
         "input[aria-label*=title i]",
     ],
+    "exclude": [
+        "input[placeholder*='exclude' i]",
+        "textarea[placeholder*='exclude' i]",
+        "input[aria-label*='exclude' i]",
+    ],
+    "more_options": [
+        "role=button[name=/more options/i]",
+        "text=/^More Options$/i",
+    ],
+    "audio_present": [
+        "role=button[name=/clear audio condition/i]",
+        "role=button[name=/change condition type/i]",
+    ],
 }
 
 
@@ -192,8 +205,16 @@ class SunoBrowser:
     def upload(self, audio_path: str) -> Future:
         return self._submit(self._upload, audio_path)
 
-    def fill(self, title: str, style: str, lyrics: str) -> Future:
-        return self._submit(self._fill, title, style, lyrics)
+    def fill(self, title: str, style: str, lyrics: str, exclude: str | None = None) -> Future:
+        return self._submit(self._fill, title, style, lyrics, exclude)
+
+    def clear_fields(self) -> Future:
+        """Leert Titel, Style und Lyrics in Suno. Das hochgeladene Audio bleibt erhalten."""
+        return self._submit(self._fill, "", "", "", None)
+
+    def has_audio(self) -> Future:
+        """True, wenn in Suno bereits ein Audio (z. B. als Cover) eingesetzt ist."""
+        return self._submit(self._has_audio)
 
     def diagnose(self) -> Future:
         return self._submit(self._diagnose)
@@ -417,7 +438,11 @@ class SunoBrowser:
         probe = " ".join(value.split())[:25]
         return probe in current
 
-    def _fill(self, title: str, style: str, lyrics: str) -> dict:
+    def _has_audio(self) -> bool:
+        page = self._ensure_create_page()
+        return self._find(page, "audio_present", timeout_ms=1500) is not None
+
+    def _fill(self, title: str, style: str, lyrics: str, exclude: str | None = None) -> dict:
         page = self._ensure_create_page()
         page.evaluate("() => document.querySelectorAll('[data-suno-prompter]').forEach(e => e.removeAttribute('data-suno-prompter'))")
         result = {}
@@ -430,11 +455,29 @@ class SunoBrowser:
                 result[key] = self._set_value(loc, value)
             except Exception:
                 result[key] = False
+        extras = {}
+        if exclude is not None:
+            # Optional: "Exclude styles" liegt evtl. unter "More Options"; fehlt es, ist das kein Fehler
+            loc = self._find(page, "exclude", timeout_ms=800)
+            if loc is None:
+                more = self._find(page, "more_options", timeout_ms=500)
+                if more is not None:
+                    try:
+                        more.click()
+                        page.wait_for_timeout(500)
+                    except Exception:
+                        pass
+                    loc = self._find(page, "exclude", timeout_ms=1000)
+            try:
+                extras["exclude"] = bool(loc) and self._set_value(loc, exclude)
+            except Exception:
+                extras["exclude"] = False
         if not all(result.values()):
             try:
                 result["diagnose"] = self._diagnose()
             except Exception:
                 pass
+        result.update(extras)
         return result
 
     def _diagnose(self) -> str:
