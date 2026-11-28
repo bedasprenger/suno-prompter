@@ -254,7 +254,7 @@ def _audio_part(client: genai.Client, path: Path):
 
 def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hint: str,
             custom_style: str = "", instrumental: bool = True, language: str = "Deutsch",
-            extra: str = "") -> PromptResult:
+            extra: str = "", progress=None) -> PromptResult:
     path = Path(audio_path)
     if path.suffix.lower() not in (".mp3", ".wav"):
         raise ValueError("Bitte eine MP3- oder WAV-Datei wählen.")
