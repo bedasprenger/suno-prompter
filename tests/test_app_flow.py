@@ -127,6 +127,21 @@ class AppFlowTest(unittest.TestCase):
         finally:
             app.destroy()
 
+    def test_small_window_can_scroll(self):
+        app = _make_app()
+        try:
+            app.state("normal")
+            app.geometry("800x500")
+            for _ in range(20):
+                app.update()
+            canvas = app.scroll_canvas
+            self.assertLess(canvas.yview()[1], 1.0)  # nicht alles sichtbar, also Scrollleiste aktiv
+            canvas.yview_scroll(100, "units")
+            app.update()
+            self.assertEqual(canvas.yview()[1], 1.0)  # bis ganz nach unten erreichbar
+        finally:
+            app.destroy()
+
     def test_correction_style_keeps_piano(self):
         seen = {}
 

@@ -63,7 +63,9 @@
         android:paddingEnd="12dp"
         android:paddingBottom="20dp">
 
-        <LinearLayout style="@style/Card">
+        <LinearLayout
+            style="@style/Card"
+            android:background="@drawable/card_blue">
 
             <TextView
                 style="@style/CardTitle"
@@ -88,7 +90,9 @@
                 android:textSize="15sp" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Card">
+        <LinearLayout
+            style="@style/Card"
+            android:background="@drawable/card_violet">
 
             <TextView
                 style="@style/CardTitle"
@@ -234,7 +238,9 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Card">
+        <LinearLayout
+            style="@style/Card"
+            android:background="@drawable/card_teal">
 
             <TextView
                 style="@style/CardTitle"
@@ -384,7 +390,9 @@
                 android:textStyle="italic" />
         </LinearLayout>
 
-        <LinearLayout style="@style/Card">
+        <LinearLayout
+            style="@style/Card"
+            android:background="@drawable/card_orange">
 
             <TextView
                 style="@style/CardTitle"
