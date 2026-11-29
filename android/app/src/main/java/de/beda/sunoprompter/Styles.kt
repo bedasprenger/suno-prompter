@@ -2,12 +2,22 @@ package de.beda.sunoprompter
 
 /**
  * Begleitstile mit Unterstilen (gleich wie im Windows-Programm, suno_prompter/styles.py).
- * Alle Besetzungen sind ohne Klavier und ohne Soloinstrument gedacht.
+ * Alle Besetzungen sind ohne Klavier und ohne Soloinstrument gedacht. Ausnahme ist CORRECTION:
+ * Dort bleibt das Klavier erhalten, und Suno spielt das Stück nur taktgenau und ohne Fehler nach.
  */
 object Styles {
     const val CUSTOM = "Eigener Stil"
+    const val CORRECTION = "Korrektur (Original bereinigen)"
 
     val GENRES: LinkedHashMap<String, LinkedHashMap<String, String>> = linkedMapOf(
+        CORRECTION to linkedMapOf(
+            "Nur Klavier, taktgenau" to "solo acoustic piano only, same voicings and register as the recording, " +
+                "no other instruments",
+            "Klavier + leiser Puls" to "acoustic piano exactly as in the recording, plus a very soft shaker or " +
+                "brushed hi-hat that only marks the beat, no bass, no fills",
+            "Klavier + dezente Rhythmusgruppe" to "acoustic piano exactly as in the recording, discreet brushed drums " +
+                "and soft upright bass that lock the time, no fills, no solos",
+        ),
         "Rock" to linkedMapOf(
             "Classic Rock" to "crunchy rhythm guitar, electric bass, punchy rock drums, Hammond organ pads (no lead)",
             "Hard Rock" to "heavy distorted rhythm guitars, driving bass, big drums",
@@ -108,6 +118,8 @@ object Styles {
 
     val TEMPO_FEELS = listOf("wie Aufnahme", "Half-Time", "Double-Time")
     val LANGUAGES = listOf("Deutsch", "Englisch", "Französisch", "Italienisch", "Spanisch", "Schweizerdeutsch")
+
+    fun isCorrection(genre: String): Boolean = genre == CORRECTION
 
     fun substyles(genre: String): List<String> = GENRES[genre]?.keys?.toList() ?: emptyList()
 

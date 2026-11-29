@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var fieldLyrics: EditText
     private lateinit var fieldExclude: EditText
     private lateinit var hints: TextView
+    private lateinit var modeInfo: TextView
 
     private val genres = Styles.GENRES.keys.toList()
     private var busy = false
@@ -76,6 +77,7 @@ class MainActivity : Activity() {
         fieldLyrics = findViewById(R.id.field_lyrics)
         fieldExclude = findViewById(R.id.field_exclude)
         hints = findViewById(R.id.hints)
+        modeInfo = findViewById(R.id.mode_info)
 
         setupSpinners()
         restoreState()
@@ -126,9 +128,21 @@ class MainActivity : Activity() {
                 val idx = subs.indexOf(wanted)
                 if (idx >= 0) substyle.setSelection(idx)
                 substyle.isEnabled = genres[pos] != Styles.CUSTOM
+                updateMode(genres[pos])
             }
 
             override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
+
+    /** Zeigt den Hinweis zum Korrektur-Modus und passt Tempo-Gefühl und Ausschlüsse an. */
+    private fun updateMode(g: String) {
+        val correction = Styles.isCorrection(g)
+        modeInfo.visibility = if (correction) View.VISIBLE else View.GONE
+        feel.isEnabled = !correction
+        val current = fieldExclude.text.toString()
+        if (current.isEmpty() || current == Prompt.DEFAULT_EXCLUDE || current == Prompt.CORRECTION_EXCLUDE) {
+            fieldExclude.setText(if (correction) Prompt.CORRECTION_EXCLUDE else Prompt.DEFAULT_EXCLUDE)
         }
     }
 
@@ -320,7 +334,15 @@ class MainActivity : Activity() {
             showMessage("Eigener Stil", "Bitte im Feld „Eigener Stil“ beschreiben, welche Begleitung du möchtest.")
             return
         }
-        val instruction = Prompt.buildInstruction(
+        val correction = Styles.isCorrection(g)
+        val instruction = if (correction) Prompt.buildCorrectionInstruction(
+            styleName = styleName,
+            styleHint = Styles.hint(g, s),
+            instrumental = instrumental.isChecked,
+            language = language.selectedItem as String,
+            extra = extra.text.toString(),
+            tempoBpm = tempoBpm,
+        ) else Prompt.buildInstruction(
             styleName = styleName,
             styleHint = Styles.hint(g, s),
             customStyle = customStyle.text.toString(),
@@ -332,7 +354,7 @@ class MainActivity : Activity() {
         )
         val model = currentModel()
         runInBackground("Gemini hört zu und analysiert … (kann 20 bis 60 Sekunden dauern)", {
-            Gemini(key, ::progressFromBackground).analyze(model, audio, audioName, instruction)
+            Gemini(key, ::progressFromBackground).analyze(model, audio, audioName, instruction, correction)
         }) { res -> showResult(res) }
     }
 

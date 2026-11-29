@@ -1,325 +1,406 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:background="@color/bg"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <!-- Kopfzeile -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/header"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="♪  Suno-Prompter"
+                android:textColor="#FFFFFF"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/key_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Gemini-Schlüssel fehlt"
+                android:textColor="@color/header_sub"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_key"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#4A3D99"
+            android:text="Schlüssel"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="20dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <LinearLayout style="@style/Card">
 
             <TextView
-                android:id="@+id/key_status"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Gemini-Schlüssel fehlt" />
+                style="@style/CardTitle"
+                android:drawableStart="@drawable/badge_blue"
+                android:text="1  Klavieraufnahme"
+                android:textColor="@color/sec_blue" />
 
             <Button
-                android:id="@+id/btn_key"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
+                android:id="@+id/btn_pick"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Schlüssel" />
+                android:backgroundTint="@color/sec_blue"
+                android:text="Aufnahme wählen (MP3 oder WAV)" />
+
+            <TextView
+                android:id="@+id/file_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Noch keine Aufnahme gewählt"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
         </LinearLayout>
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="1. Klavieraufnahme"
-            android:textColor="?android:attr/colorAccent"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+        <LinearLayout style="@style/Card">
 
-        <Button
-            android:id="@+id/btn_pick"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Aufnahme wählen (MP3 oder WAV)" />
+            <TextView
+                style="@style/CardTitle"
+                android:drawableStart="@drawable/badge_violet"
+                android:text="2  Stil und Wünsche"
+                android:textColor="@color/sec_violet" />
 
-        <TextView
-            android:id="@+id/file_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Noch keine Aufnahme gewählt" />
+            <TextView
+                style="@style/Label"
+                android:layout_marginTop="0dp"
+                android:text="Stil" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="2. Begleitung"
-            android:textColor="?android:attr/colorAccent"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            <Spinner
+                android:id="@+id/genre"
+                style="@style/Choice"
+                android:layout_width="match_parent"
+                android:layout_height="52dp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Stil" />
+            <TextView
+                style="@style/Label"
+                android:text="Unterstil" />
 
-        <Spinner
-            android:id="@+id/genre"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
+            <Spinner
+                android:id="@+id/substyle"
+                style="@style/Choice"
+                android:layout_width="match_parent"
+                android:layout_height="52dp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Unterstil" />
-
-        <Spinner
-            android:id="@+id/substyle"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
-
-        <EditText
-            android:id="@+id/custom_style"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Eigener Stil (optional, ersetzt die Auswahl)"
-            android:importantForAutofill="no"
-            android:inputType="text" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/mode_info"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/info_bg"
+                android:padding="10dp"
+                android:text="Korrektur-Modus: Suno spielt dein Stück mit Klavier nach. Melodie und Harmonik bleiben, nur Takt und Metrum werden sauber und gleichmäßig. In Suno „Audio Influence“ sehr hoch stellen."
+                android:textColor="@color/info_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <EditText
-                android:id="@+id/tempo"
-                android:layout_width="0dp"
+                android:id="@+id/custom_style"
+                style="@style/Field"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="Tempo BPM (leer = Aufnahme)"
+                android:layout_marginTop="10dp"
+                android:hint="Eigener Stil (optional, ersetzt die Auswahl)"
                 android:importantForAutofill="no"
-                android:inputType="number"
-                android:maxLength="3" />
+                android:inputType="text" />
 
-            <Spinner
-                android:id="@+id/feel"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <CheckBox
-                android:id="@+id/instrumental"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:checked="true"
-                android:text="Instrumental (ohne Gesang)" />
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <Spinner
-                android:id="@+id/language"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1" />
-        </LinearLayout>
+                <EditText
+                    android:id="@+id/tempo"
+                    style="@style/Field"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:hint="Tempo BPM (leer = Aufnahme)"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLength="3"
+                    android:textSize="15sp" />
 
-        <EditText
-            android:id="@+id/extra"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Zusätzliche Wünsche (optional)"
-            android:importantForAutofill="no"
-            android:inputType="textMultiLine" />
+                <Spinner
+                    android:id="@+id/feel"
+                    style="@style/Choice"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
 
-        <Button
-            android:id="@+id/btn_analyze"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Mit Gemini Prompts erzeugen" />
-
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:indeterminate="true"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="3. Für Suno"
-            android:textColor="?android:attr/colorAccent"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/analysis"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textIsSelectable="true" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Titel"
-                android:textStyle="bold" />
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/instrumental"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:buttonTint="@color/sec_violet"
+                    android:checked="true"
+                    android:minHeight="48dp"
+                    android:text="Instrumental (ohne Gesang)"
+                    android:textColor="@color/text"
+                    android:textSize="15sp" />
+
+                <Spinner
+                    android:id="@+id/language"
+                    style="@style/Choice"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/extra"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Zusätzliche Wünsche (optional)"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine" />
 
             <Button
-                android:id="@+id/copy_title"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
+                android:id="@+id/btn_analyze"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Kopieren" />
-        </LinearLayout>
+                android:layout_marginTop="14dp"
+                android:backgroundTint="@color/sec_violet"
+                android:minHeight="60dp"
+                android:text="▶  Mit Gemini Prompts erzeugen"
+                android:textSize="18sp" />
 
-        <EditText
-            android:id="@+id/field_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:importantForAutofill="no"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:minLines="1"
-            android:textSize="14sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            <ProgressBar
+                android:id="@+id/progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:indeterminate="true"
+                android:indeterminateTint="@color/sec_violet"
+                android:visibility="gone" />
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/status"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Style"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/sec_violet"
+                android:textSize="14sp"
                 android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/copy_style"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Kopieren" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/field_style"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:importantForAutofill="no"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:minLines="3"
-            android:textSize="14sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <LinearLayout style="@style/Card">
 
             <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Lyrics"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/copy_lyrics"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Kopieren" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/field_lyrics"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:importantForAutofill="no"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:minLines="4"
-            android:textSize="14sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+                style="@style/CardTitle"
+                android:drawableStart="@drawable/badge_teal"
+                android:text="3  Ergebnis für Suno"
+                android:textColor="@color/sec_teal" />
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/analysis"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Ausschließen (Suno: Exclude styles)"
+                android:textColor="@color/text"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/copy_exclude"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Kopieren" />
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FieldHead"
+                    android:text="Titel" />
+
+                <Button
+                    android:id="@+id/copy_title"
+                    style="@style/Btn.Copy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Kopieren" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/field_title"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="1"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FieldHead"
+                    android:text="Style" />
+
+                <Button
+                    android:id="@+id/copy_style"
+                    style="@style/Btn.Copy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Kopieren" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/field_style"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="3"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FieldHead"
+                    android:text="Lyrics" />
+
+                <Button
+                    android:id="@+id/copy_lyrics"
+                    style="@style/Btn.Copy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Kopieren" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/field_lyrics"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="4"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FieldHead"
+                    android:text="Ausschließen (Exclude styles)" />
+
+                <Button
+                    android:id="@+id/copy_exclude"
+                    style="@style/Btn.Copy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Kopieren" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/field_exclude"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:minLines="1"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/hints"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/hint_bg"
+                android:padding="10dp"
+                android:textColor="@color/hint_fg"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
+                android:textStyle="italic" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/field_exclude"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:importantForAutofill="no"
-            android:inputType="textMultiLine|textNoSuggestions"
-            android:minLines="1"
-            android:textSize="14sp" />
+        <LinearLayout style="@style/Card">
 
-        <TextView
-            android:id="@+id/hints"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textIsSelectable="true"
-            android:textStyle="italic" />
+            <TextView
+                style="@style/CardTitle"
+                android:drawableStart="@drawable/badge_orange"
+                android:text="4  Weiter in Suno"
+                android:textColor="@color/sec_orange" />
 
-        <Button
-            android:id="@+id/btn_suno"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Suno öffnen" />
+            <Button
+                android:id="@+id/btn_suno"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:backgroundTint="@color/sec_orange"
+                android:minHeight="58dp"
+                android:text="★  Suno öffnen"
+                android:textSize="18sp" />
+        </LinearLayout>
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</LinearLayout>

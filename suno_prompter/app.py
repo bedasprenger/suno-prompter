@@ -16,14 +16,37 @@ from .suno_browser import NeedLogin, SunoBrowser
 
 LANGUAGES = ["Deutsch", "Englisch", "Französisch", "Italienisch", "Spanisch", "Schweizerdeutsch"]
 AI_STUDIO_URL = "https://aistudio.google.com/apikey"
+FONT = "Segoe UI"
+
+COLORS = {
+    "bg": "#ECEAF6",          # Fensterhintergrund (helles Lavendel)
+    "card": "#FFFFFF",
+    "header": "#2B2160",      # tiefes Violett
+    "text": "#1C1A2E",
+    "muted": "#5A5770",
+    "border": "#B9B4D6",
+    "focus": "#7C4DFF",
+    "disabled": "#E6E5EE",
+    "primary": "#6C2BD9", "primary_active": "#5320B0",
+    "neutral_btn": "#3D5A80", "neutral_btn_active": "#2C4462",
+    "suno": "#E8590C", "suno_active": "#C24A08",
+    "suno_alt": "#F08C00", "suno_alt_active": "#C77400",
+    "copy": "#0B8A6B", "copy_active": "#086B53",
+    "hint_bg": "#FFF4D6", "hint_fg": "#5C4400",
+    "info_bg": "#E3F2FF", "info_fg": "#0B4A80",
+}
+SECTION_COLORS = {"Blue": "#1C6DD0", "Violet": "#6C2BD9", "Teal": "#0B8A6B", "Orange": "#E8590C"}
+
+CORRECTION_INFO = ("Korrektur-Modus: Suno spielt dein Stück mit Klavier nach, Melodie und Harmonik bleiben, "
+                   "nur Takt und Metrum werden sauber und gleichmäßig. In Suno Audio Influence sehr hoch stellen.")
 
 
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Suno-Prompter – Begleitung zur Klavieraufnahme")
-        self.geometry("1060x880")
-        self.minsize(820, 700)
+        self.geometry("1120x960")
+        self.minsize(900, 760)
         self.settings = Settings.load()
         self.suno: SunoBrowser | None = None
         self.result: gemini_analyzer.PromptResult | None = None
@@ -35,6 +58,10 @@ class App(tk.Tk):
         self._build_menu()
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        try:
+            self.state("zoomed")  # Windows: gleich bildschirmfüllend, damit alles gut lesbar Platz hat
+        except tk.TclError:
+            pass
         self.after(300, self._ensure_api_key)
 
     # ------------------------------------------------------------------ UI
@@ -51,108 +78,201 @@ class App(tk.Tk):
         menubar.add_cascade(label="Einstellungen", menu=m)
         self.config(menu=menubar)
 
+    def _setup_theme(self) -> None:
+        """Kontrastreiche, farbige Gestaltung (ttk-Thema "clam", das Farben zuverlässig übernimmt)."""
+        C = COLORS
+        self.configure(background=C["bg"])
+        st = ttk.Style(self)
+        st.theme_use("clam")
+        base = (FONT, 11)
+        st.configure(".", font=base, background=C["bg"], foreground=C["text"])
+        st.configure("TFrame", background=C["bg"])
+        st.configure("Card.TFrame", background=C["card"])
+        st.configure("Header.TFrame", background=C["header"])
+        st.configure("TLabel", background=C["card"], foreground=C["text"])
+        st.configure("Header.TLabel", background=C["header"], foreground="white", font=(FONT, 18, "bold"))
+        st.configure("Sub.TLabel", background=C["header"], foreground="#D9D4FF", font=(FONT, 10))
+        st.configure("Muted.TLabel", background=C["card"], foreground=C["muted"])
+        st.configure("Hint.TLabel", background=C["hint_bg"], foreground=C["hint_fg"], font=(FONT, 10, "italic"),
+                     padding=8)
+        st.configure("Info.TLabel", background=C["info_bg"], foreground=C["info_fg"], font=(FONT, 10, "bold"),
+                     padding=6)
+        st.configure("Analysis.TLabel", background=C["card"], foreground=C["text"], font=(FONT, 11, "bold"))
+        st.configure("Status.TLabel", background=C["header"], foreground="white", padding=6, font=(FONT, 10))
+        for name, color in SECTION_COLORS.items():
+            st.configure(f"{name}.TLabel", background=C["card"], foreground=color, font=(FONT, 13, "bold"))
+            st.configure(f"{name}.Bar.TFrame", background=color)
+        st.configure("TEntry", fieldbackground="white", foreground=C["text"], bordercolor=C["border"],
+                     lightcolor=C["border"], padding=5)
+        st.map("TEntry", bordercolor=[("focus", C["focus"])], lightcolor=[("focus", C["focus"])],
+               fieldbackground=[("disabled", C["disabled"])])
+        st.configure("TCombobox", fieldbackground="white", foreground=C["text"], padding=4, arrowsize=16)
+        st.map("TCombobox", fieldbackground=[("readonly", "white"), ("disabled", C["disabled"])],
+               selectbackground=[("readonly", "white")], selectforeground=[("readonly", C["text"])])
+        self.option_add("*TCombobox*Listbox.font", base)
+        self.option_add("*TCombobox*Listbox.selectBackground", C["focus"])
+        st.configure("TSpinbox", fieldbackground="white", padding=4, arrowsize=14)
+        st.configure("TCheckbutton", background=C["card"], foreground=C["text"])
+        st.map("TCheckbutton", background=[("active", C["card"])])
+
+        def button(name: str, bg: str, active: str, fg: str = "white", size: int = 11, pad=(14, 7)):
+            st.configure(name, background=bg, foreground=fg, font=(FONT, size, "bold"), padding=pad,
+                         borderwidth=0, focusthickness=2, focuscolor=fg)
+            st.map(name, background=[("disabled", "#B8B8C4"), ("pressed", active), ("active", active)],
+                   foreground=[("disabled", "#F2F2F2")])
+
+        button("TButton", C["neutral_btn"], C["neutral_btn_active"])
+        button("Primary.TButton", C["primary"], C["primary_active"], size=13, pad=(22, 11))
+        button("Suno.TButton", C["suno"], C["suno_active"], pad=(12, 7))
+        button("SunoAlt.TButton", C["suno_alt"], C["suno_alt_active"], pad=(12, 7))
+        button("Copy.TButton", C["copy"], C["copy_active"], size=10, pad=(10, 4))
+
+    def _card(self, parent, row: int, number: str, title: str, color_name: str) -> ttk.Frame:
+        """Weiße Karte mit farbigem Streifen links und farbiger Überschrift."""
+        outer = ttk.Frame(parent, style="Card.TFrame")
+        outer.grid(row=row, column=0, sticky="nsew", pady=(0, 8))
+        ttk.Frame(outer, style=f"{color_name}.Bar.TFrame", width=8).pack(side="left", fill="y")
+        inner = ttk.Frame(outer, style="Card.TFrame", padding=(14, 6, 14, 8))
+        inner.pack(side="left", fill="both", expand=True)
+        ttk.Label(inner, text=f"{number}  {title}", style=f"{color_name}.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 2))
+        inner.columnconfigure(1, weight=1)
+        return inner
+
     def _build_ui(self) -> None:
-        pad = {"padx": 8, "pady": 4}
-        root = ttk.Frame(self, padding=10)
+        self._setup_theme()
+        C = COLORS
+        pad = {"padx": 6, "pady": 4}
+
+        header = ttk.Frame(self, style="Header.TFrame", padding=(18, 10))
+        header.pack(fill="x", side="top")
+        ttk.Label(header, text="♪  Suno-Prompter", style="Header.TLabel").pack(side="left")
+        ttk.Label(header, text="   Begleitung zur Klavieraufnahme", style="Sub.TLabel").pack(side="left", pady=(6, 0))
+
+        self.status_var = tk.StringVar(value="Bereit.")
+        ttk.Label(self, textvariable=self.status_var, style="Status.TLabel", anchor="w").pack(fill="x", side="bottom")
+
+        root = ttk.Frame(self, padding=(12, 12, 12, 4))
         root.pack(fill="both", expand=True)
-        root.columnconfigure(1, weight=1)
+        root.columnconfigure(0, weight=1)
 
-        # Datei
-        ttk.Label(root, text="Klavieraufnahme:").grid(row=0, column=0, sticky="w", **pad)
+        # 1. Aufnahme
+        c1 = self._card(root, 0, "1", "Klavieraufnahme", "Blue")
+        ttk.Label(c1, text="Datei:").grid(row=1, column=0, sticky="w", **pad)
         self.file_var = tk.StringVar()
-        ttk.Entry(root, textvariable=self.file_var).grid(row=0, column=1, sticky="ew", **pad)
-        ttk.Button(root, text="Durchsuchen …", command=self._choose_file).grid(row=0, column=2, **pad)
+        ttk.Entry(c1, textvariable=self.file_var).grid(row=1, column=1, sticky="ew", **pad)
+        ttk.Button(c1, text="Durchsuchen …", command=self._choose_file).grid(row=1, column=2, **pad)
 
-        # Stil: Genre + Unterstil
-        ttk.Label(root, text="Begleitstil:").grid(row=1, column=0, sticky="w", **pad)
-        style_row = ttk.Frame(root)
+        # 2. Stil
+        c2 = self._card(root, 1, "2", "Stil und Wünsche", "Violet")
+        ttk.Label(c2, text="Stil:").grid(row=1, column=0, sticky="w", **pad)
+        style_row = ttk.Frame(c2, style="Card.TFrame")
         style_row.grid(row=1, column=1, columnspan=2, sticky="ew", **pad)
         genre = self.settings.last_genre if self.settings.last_genre in styles.GENRES else "Funk"
         self.genre_var = tk.StringVar(value=genre)
         self.genre_box = ttk.Combobox(style_row, textvariable=self.genre_var, values=list(styles.GENRES),
-                                      state="readonly", width=24)
+                                      state="readonly", width=30)
         self.genre_box.pack(side="left")
         self.genre_box.bind("<<ComboboxSelected>>", lambda e: self._on_genre())
-        ttk.Label(style_row, text="  Unterstil:").pack(side="left")
+        ttk.Label(style_row, text="   Unterstil:").pack(side="left")
         sub = self.settings.last_substyle if self.settings.last_substyle in styles.substyles(genre) else styles.substyles(genre)[0]
         self.substyle_var = tk.StringVar(value=sub)
         self.substyle_box = ttk.Combobox(style_row, textvariable=self.substyle_var, values=styles.substyles(genre),
                                          state="readonly", width=32)
         self.substyle_box.pack(side="left", fill="x", expand=True)
 
-        ttk.Label(root, text="Eigener Stil:").grid(row=2, column=0, sticky="w", **pad)
-        self.custom_var = tk.StringVar()
-        self.custom_entry = ttk.Entry(root, textvariable=self.custom_var)
-        self.custom_entry.grid(row=2, column=1, columnspan=2, sticky="ew", **pad)
+        self.mode_var = tk.StringVar()
+        self.mode_label = ttk.Label(c2, textvariable=self.mode_var, style="Info.TLabel", wraplength=820)
+        self.mode_label.grid(row=2, column=1, columnspan=2, sticky="ew", **pad)
 
-        opts = ttk.Frame(root)
-        opts.grid(row=3, column=1, columnspan=2, sticky="w", **pad)
+        ttk.Label(c2, text="Eigener Stil:").grid(row=3, column=0, sticky="w", **pad)
+        self.custom_var = tk.StringVar()
+        self.custom_entry = ttk.Entry(c2, textvariable=self.custom_var)
+        self.custom_entry.grid(row=3, column=1, columnspan=2, sticky="ew", **pad)
+
+        opts = ttk.Frame(c2, style="Card.TFrame")
+        opts.grid(row=4, column=1, columnspan=2, sticky="w", **pad)
         self.instrumental_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(opts, text="Instrumental (ohne Gesang)", variable=self.instrumental_var,
                         command=self._toggle_custom).pack(side="left")
-        ttk.Label(opts, text="  Sprache:").pack(side="left")
+        ttk.Label(opts, text="   Sprache:").pack(side="left")
         self.lang_var = tk.StringVar(value=self.settings.lyrics_language)
-        self.lang_box = ttk.Combobox(opts, textvariable=self.lang_var, values=LANGUAGES, width=11)
+        self.lang_box = ttk.Combobox(opts, textvariable=self.lang_var, values=LANGUAGES, width=13)
         self.lang_box.pack(side="left")
-        ttk.Label(opts, text="  Tempo BPM (leer = Aufnahme):").pack(side="left")
+        ttk.Label(opts, text="   Tempo BPM (leer = Aufnahme):").pack(side="left")
         self.tempo_var = tk.StringVar()
-        ttk.Spinbox(opts, textvariable=self.tempo_var, from_=30, to=260, width=6).pack(side="left")
+        ttk.Spinbox(opts, textvariable=self.tempo_var, from_=30, to=260, width=5).pack(side="left")
         ttk.Label(opts, text=" ").pack(side="left")
         self.feel_var = tk.StringVar(value=styles.TEMPO_FEELS[0])
-        ttk.Combobox(opts, textvariable=self.feel_var, values=styles.TEMPO_FEELS, state="readonly",
-                     width=12).pack(side="left")
+        self.feel_box = ttk.Combobox(opts, textvariable=self.feel_var, values=styles.TEMPO_FEELS,
+                                     state="readonly", width=12)
+        self.feel_box.pack(side="left")
 
-        ttk.Label(root, text="Zusätzliche Wünsche:").grid(row=4, column=0, sticky="w", **pad)
+        ttk.Label(c2, text="Wünsche:").grid(row=5, column=0, sticky="w", **pad)
         self.extra_var = tk.StringVar()
-        ttk.Entry(root, textvariable=self.extra_var).grid(row=4, column=1, columnspan=2, sticky="ew", **pad)
+        ttk.Entry(c2, textvariable=self.extra_var).grid(row=5, column=1, columnspan=2, sticky="ew", **pad)
 
-        self.analyze_btn = ttk.Button(root, text="Mit Gemini analysieren und Prompt erstellen", command=self._analyze)
-        self.analyze_btn.grid(row=5, column=1, sticky="w", **pad)
+        self.analyze_btn = ttk.Button(c2, text="▶  Mit Gemini analysieren und Prompt erstellen",
+                                      style="Primary.TButton", command=self._analyze)
+        self.analyze_btn.grid(row=6, column=1, columnspan=2, sticky="w", padx=6, pady=(10, 2))
 
-        ttk.Separator(root).grid(row=6, column=0, columnspan=3, sticky="ew", pady=8)
-
-        # Ergebnis
-        ttk.Label(root, text="Analyse:").grid(row=7, column=0, sticky="nw", **pad)
+        # 3. Ergebnis
+        c3 = self._card(root, 2, "3", "Ergebnis für Suno", "Teal")
+        root.rowconfigure(2, weight=1)
+        ttk.Label(c3, text="Analyse:").grid(row=1, column=0, sticky="nw", **pad)
         self.analysis_var = tk.StringVar(value="–")
-        ttk.Label(root, textvariable=self.analysis_var, wraplength=760, justify="left").grid(
-            row=7, column=1, columnspan=2, sticky="w", **pad)
+        ttk.Label(c3, textvariable=self.analysis_var, style="Analysis.TLabel", wraplength=780,
+                  justify="left").grid(row=1, column=1, columnspan=2, sticky="w", **pad)
 
-        ttk.Label(root, text="Titel:").grid(row=8, column=0, sticky="w", **pad)
+        def text_box(row: int, height: int) -> tk.Text:
+            box = tk.Text(c3, height=height, wrap="word", font=(FONT, 11), relief="flat", bd=0,
+                          background="white", foreground=C["text"], insertbackground=C["text"],
+                          highlightthickness=2, highlightbackground=C["border"], highlightcolor=C["focus"],
+                          padx=6, pady=4, selectbackground=C["focus"])
+            box.grid(row=row, column=1, sticky="nsew", **pad)
+            return box
+
+        ttk.Label(c3, text="Titel:").grid(row=2, column=0, sticky="w", **pad)
         self.title_var = tk.StringVar()
-        ttk.Entry(root, textvariable=self.title_var).grid(row=8, column=1, sticky="ew", **pad)
-        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self.title_var.get())).grid(row=8, column=2, **pad)
+        ttk.Entry(c3, textvariable=self.title_var).grid(row=2, column=1, sticky="ew", **pad)
+        ttk.Button(c3, text="Kopieren", style="Copy.TButton",
+                   command=lambda: self._copy(self.title_var.get())).grid(row=2, column=2, **pad)
 
-        ttk.Label(root, text="Style:").grid(row=9, column=0, sticky="nw", **pad)
-        self.style_text = tk.Text(root, height=5, wrap="word")
-        self.style_text.grid(row=9, column=1, sticky="nsew", **pad)
-        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self._text(self.style_text))).grid(row=9, column=2, sticky="n", **pad)
+        ttk.Label(c3, text="Style:").grid(row=3, column=0, sticky="nw", **pad)
+        self.style_text = text_box(3, 3)
+        ttk.Button(c3, text="Kopieren", style="Copy.TButton",
+                   command=lambda: self._copy(self._text(self.style_text))).grid(row=3, column=2, sticky="n", **pad)
 
-        ttk.Label(root, text="Lyrics:").grid(row=10, column=0, sticky="nw", **pad)
-        self.lyrics_text = tk.Text(root, height=14, wrap="word")
-        self.lyrics_text.grid(row=10, column=1, sticky="nsew", **pad)
-        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self._text(self.lyrics_text))).grid(row=10, column=2, sticky="n", **pad)
-        root.rowconfigure(10, weight=1)
+        ttk.Label(c3, text="Lyrics:").grid(row=4, column=0, sticky="nw", **pad)
+        self.lyrics_text = text_box(4, 7)
+        ttk.Button(c3, text="Kopieren", style="Copy.TButton",
+                   command=lambda: self._copy(self._text(self.lyrics_text))).grid(row=4, column=2, sticky="n", **pad)
+        c3.rowconfigure(4, weight=1)
 
-        ttk.Label(root, text="Ausschließen:").grid(row=11, column=0, sticky="w", **pad)
+        ttk.Label(c3, text="Ausschließen:").grid(row=5, column=0, sticky="w", **pad)
         self.exclude_var = tk.StringVar(value=gemini_analyzer.DEFAULT_EXCLUDE)
-        ttk.Entry(root, textvariable=self.exclude_var).grid(row=11, column=1, sticky="ew", **pad)
-        ttk.Button(root, text="Kopieren", command=lambda: self._copy(self.exclude_var.get())).grid(row=11, column=2, **pad)
+        ttk.Entry(c3, textvariable=self.exclude_var).grid(row=5, column=1, sticky="ew", **pad)
+        ttk.Button(c3, text="Kopieren", style="Copy.TButton",
+                   command=lambda: self._copy(self.exclude_var.get())).grid(row=5, column=2, **pad)
 
         self.hint_var = tk.StringVar()
-        ttk.Label(root, textvariable=self.hint_var, wraplength=760, foreground="#555").grid(
-            row=12, column=1, columnspan=2, sticky="w", **pad)
+        ttk.Label(c3, textvariable=self.hint_var, style="Hint.TLabel", wraplength=780).grid(
+            row=6, column=1, columnspan=2, sticky="ew", **pad)
 
-        # Suno
-        bar = ttk.Frame(root)
-        bar.grid(row=13, column=0, columnspan=3, sticky="ew", pady=(10, 0))
-        ttk.Button(bar, text="Suno öffnen / anmelden", command=self._open_suno).pack(side="left", padx=4)
-        ttk.Button(bar, text="1. Audio hochladen", command=self._upload).pack(side="left", padx=4)
-        ttk.Button(bar, text="2. Felder ausfüllen", command=self._fill).pack(side="left", padx=4)
-        ttk.Button(bar, text="Alles an Suno senden", command=self._send_all).pack(side="left", padx=4)
-        ttk.Button(bar, text="Neue Variante (Audio bleibt)", command=self._new_variant).pack(side="left", padx=4)
+        # 4. Suno
+        c4 = self._card(root, 3, "4", "An Suno senden", "Orange")
+        bar = ttk.Frame(c4, style="Card.TFrame")
+        bar.grid(row=1, column=0, columnspan=3, sticky="w")
+        ttk.Button(bar, text="Suno öffnen / anmelden", command=self._open_suno).pack(side="left", padx=4, pady=2)
+        ttk.Button(bar, text="1. Audio hochladen", style="SunoAlt.TButton",
+                   command=self._upload).pack(side="left", padx=4, pady=2)
+        ttk.Button(bar, text="2. Felder ausfüllen", style="SunoAlt.TButton",
+                   command=self._fill).pack(side="left", padx=4, pady=2)
+        ttk.Button(bar, text="★  Alles an Suno senden", style="Suno.TButton",
+                   command=self._send_all).pack(side="left", padx=4, pady=2)
+        ttk.Button(bar, text="↻  Neue Variante (Audio bleibt)", style="Suno.TButton",
+                   command=self._new_variant).pack(side="left", padx=4, pady=2)
 
-        self.status_var = tk.StringVar(value="Bereit.")
-        ttk.Label(self, textvariable=self.status_var, relief="sunken", anchor="w", padding=4).pack(fill="x", side="bottom")
         self._toggle_custom()
 
     # ------------------------------------------------------------- helpers
@@ -180,8 +300,21 @@ class App(tk.Tk):
         self._toggle_custom()
 
     def _toggle_custom(self) -> None:
-        self.custom_entry.configure(state="normal" if self.genre_var.get() == "Eigener Stil" else "disabled")
+        genre = self.genre_var.get()
+        correction = styles.is_correction(genre)
+        self.custom_entry.configure(state="normal" if genre == "Eigener Stil" else "disabled")
         self.lang_box.configure(state="disabled" if self.instrumental_var.get() else "normal")
+        self.feel_box.configure(state="disabled" if correction else "readonly")
+        if correction:
+            self.mode_var.set(CORRECTION_INFO)
+            self.mode_label.grid()
+        else:
+            self.mode_var.set("")
+            self.mode_label.grid_remove()
+        # Standard-Ausschlüsse passend zum Modus, solange noch kein eigenes Ergebnis drinsteht
+        defaults = (gemini_analyzer.DEFAULT_EXCLUDE, gemini_analyzer.CORRECTION_EXCLUDE)
+        if self.exclude_var.get() in defaults:
+            self.exclude_var.set(defaults[1] if correction else defaults[0])
 
     def _wait(self, fut: Future, on_ok, on_err=None) -> None:
         """Wartet ohne die Oberfläche zu blockieren."""
@@ -327,7 +460,7 @@ class App(tk.Tk):
         kwargs = dict(
             custom_style=self.custom_var.get(), instrumental=self.instrumental_var.get(),
             language=self.lang_var.get(), extra=self.extra_var.get(), progress=self._progress,
-            tempo_bpm=tempo, tempo_feel=self.feel_var.get(),
+            tempo_bpm=tempo, tempo_feel=self.feel_var.get(), correction=styles.is_correction(genre),
         )
         args = (key, self.settings.gemini_model, path, style_name, styles.hint(genre, sub))
         fut = self._run_bg(lambda: gemini_analyzer.analyze(*args, **kwargs))

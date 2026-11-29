@@ -127,6 +127,36 @@ class AppFlowTest(unittest.TestCase):
         finally:
             app.destroy()
 
+    def test_correction_style_keeps_piano(self):
+        seen = {}
+
+        def gen(self, model, contents, config=None):
+            seen["prompt"] = contents[1]
+            return _fake_response()
+
+        app = _make_app()
+        try:
+            app.file_var.set(str(self.audio))
+            app.genre_var.set(app_module.styles.CORRECTION)
+            app._on_genre()
+            self.assertIn("Korrektur", app.mode_var.get())
+            self.assertEqual(app.exclude_var.get(), gemini_analyzer.CORRECTION_EXCLUDE)
+            with mock.patch("google.genai.models.Models.generate_content", gen), \
+                 mock.patch("google.genai.models.Models.list", lambda self, **k: []):
+                app._analyze()
+                deadline = time.time() + 15
+                while "prompt" not in seen or str(app.analyze_btn.cget("state")) == "disabled":
+                    app.update()
+                    if time.time() > deadline:
+                        break
+            prompt = seen["prompt"]
+            self.assertIn("Hauptinstrument", prompt)
+            self.assertNotIn("KEIN Klavier", prompt)
+            self.assertNotIn("piano", app.exclude_var.get().split(", "))
+            self.assertIn("rubato", app.exclude_var.get())
+        finally:
+            app.destroy()
+
     def test_new_variant_clears_suno_and_refills_without_upload(self):
         app = _make_app()
         try:

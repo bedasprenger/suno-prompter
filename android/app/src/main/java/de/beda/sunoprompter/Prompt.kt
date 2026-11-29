@@ -10,6 +10,8 @@ object Prompt {
     const val MAX_LYRICS = 5000
     const val DEFAULT_EXCLUDE = "piano, keys, solo, lead melody, lead instrument"
     const val FEEL_AS_RECORDING = "wie Aufnahme"
+    /** Für den Stil "Korrektur": Klavier bleibt, verhindert werden freies Timing und neue Ideen. */
+    const val CORRECTION_EXCLUDE = "rubato, tempo changes, loose timing, improvisation, improvised solo, vocals"
 
     /** JSON-Schema der Antwort (wie RESPONSE_SCHEMA im Windows-Programm). */
     const val RESPONSE_SCHEMA = """{
@@ -96,6 +98,70 @@ $extraLine
 Antworte ausschließlich im vorgegebenen JSON-Format."""
     }
 
+    /** Anweisung für den Stil "Korrektur" (wie _build_correction_instruction im Windows-Programm). */
+    fun buildCorrectionInstruction(
+        styleName: String,
+        styleHint: String,
+        instrumental: Boolean,
+        language: String,
+        extra: String,
+        tempoBpm: Int? = null,
+    ): String {
+        val hint = if (styleHint.isNotEmpty()) " Besetzung: $styleHint." else ""
+        val tempoRule = if (tempoBpm != null) {
+            "Zieltempo: durchgehend $tempoBpm BPM (vom Nutzer vorgegeben). Nenne dieses Tempo im Style-Feld."
+        } else {
+            "Zieltempo: das Grundtempo, das der Pianist anstrebt (nicht seine Schwankungen), " +
+                "durchgehend gleich. Nenne es im Style-Feld."
+        }
+        val lyricsRule = if (instrumental) {
+            "Das Stück bleibt instrumental. Schreibe in 'lyrics' KEINEN gesungenen Text, sondern nur " +
+                "Suno-Strukturtags in eckigen Klammern, die exakt der Form der Aufnahme folgen (gleiche Abschnitte, " +
+                "gleiche Reihenfolge, gleiche Längen in Takten), jeweils mit kurzer englischer Angabe wie " +
+                "[Verse: solo piano, strict tempo, same melody]. Ende mit [End]."
+        } else {
+            "Schreibe singbare Lyrics auf $language, deren Silbenzahl und Phrasierung genau zur Melodie " +
+                "und Form der Aufnahme passen. Gliedere mit Suno-Strukturtags wie [Verse], [Chorus], " +
+                "[Bridge], [Outro]."
+        }
+        val extraLine = if (extra.isNotBlank()) "Zusätzliche Wünsche des Nutzers: ${extra.trim()}" else ""
+        return """Du bist ein erfahrener Pianist, Arrangeur und Experte für Suno-Prompts.
+Die angehängte Aufnahme spielt ein Pianist. Ziel ist eine KORRIGIERTE Fassung GENAU DIESES Stücks: Suno soll
+es so wiedergeben, als hätte der Pianist es fehlerfrei und taktgenau eingespielt (Suno Cover mit hohem
+Audio-Einfluss). Daraus folgen feste Regeln:
+- Melodie, Harmonik (Akkordfolge und Voicings), Tonart, Form, Register, Dynamik und Charakter bleiben so nah
+  wie möglich an der Aufnahme. Keine Reharmonisierung, kein neues Arrangement, keine zusätzlichen Melodien,
+  keine Verzierungen, keine Improvisation, keine Solos.
+- Korrigiert werden nur Fehler: Takt und Metrum werden stringent, also ein stabiles, durchgehendes Tempo,
+  ein gleichmäßiges Metrum, jeder Takt vollständig, keine Stockungen, Verzögerungen, verschluckten oder
+  zusätzlichen Schläge. Offensichtliche Fehlgriffe und unsaubere Stellen werden geglättet.
+  Eindeutig gewollte Gestaltung (z. B. ein Ritardando ganz am Schluss) darf bleiben.
+- Das Klavier ist hier das Hauptinstrument und bleibt erhalten. Andere Instrumente nur, wenn die Besetzung
+  sie nennt, und dann ganz dezent und nur zur Stabilisierung des Pulses.
+
+Aufgaben:
+1. Analysiere die Aufnahme: Tonart, Grundtempo (BPM), Taktart, Stimmung, Form/Abschnitte mit ungefähren
+   Zeitpunkten, Akkordfolge/Harmonik, Dauer. Achte besonders darauf, wo das Timing ungenau ist.
+2. Variante: "$styleName".$hint
+   $tempoRule
+3. Erzeuge daraus Felder für Suno (Advanced Mode, Audio im Modus Cover):
+   - 'titel': kurzer, passender Titel, höchstens $MAX_TITLE Zeichen.
+   - 'style': kommagetrennte ENGLISCHE Style-Beschreibung für Suno, höchstens $MAX_STYLE Zeichen.
+     Enthalte die Besetzung (z. B. "solo piano"), Tempo in BPM, Tonart, Taktart, Stimmung sowie
+     "strict steady tempo, tight timing, metronomic, clean precise performance, faithful to the original
+     melody, harmony and form, same arrangement". Keine Künstler- oder Labelnamen.
+   - 'lyrics': $lyricsRule Höchstens $MAX_LYRICS Zeichen.
+   - 'exclude': kommagetrennte englische Begriffe für Sunos Feld "Exclude styles", mindestens
+     "$CORRECTION_EXCLUDE", ergänzt um alle Instrumente, die nicht in der Besetzung stehen
+     (z. B. drums, bass, strings, synth, guitar). Nie "piano" ausschließen.
+   - 'hinweise': 1 bis 3 Sätze auf Deutsch für den Nutzer: nenne kurz, wo die Aufnahme im Timing ungenau war,
+     und empfiehl Audio Influence sehr hoch (etwa 80 bis 95 %) und Weirdness niedrig.
+$extraLine
+Antworte ausschließlich im vorgegebenen JSON-Format."""
+    }
+
+    private val PIANO_WORDS = Regex("piano|klavier|keys\\b", RegexOption.IGNORE_CASE)
+
     private val FORBIDDEN_IN_STYLE = Regex("piano|klavier|keys\\b|solo", RegexOption.IGNORE_CASE)
 
     /** Entfernt Begriffe mit Klavier/Solo aus dem Style-Feld (Suno liest Verneinungen oft falsch). */
@@ -103,9 +169,11 @@ Antworte ausschließlich im vorgegebenen JSON-Format."""
         style.split(",").map { it.trim() }.filter { it.isNotEmpty() && !FORBIDDEN_IN_STYLE.containsMatchIn(it) }
             .joinToString(", ")
 
-    fun ensureExclude(exclude: String): String {
-        val items = exclude.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-        for (must in DEFAULT_EXCLUDE.split(", ")) {
+    fun ensureExclude(exclude: String, correction: Boolean = false): String {
+        val items = exclude.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            .filter { !correction || !PIANO_WORDS.containsMatchIn(it) }  // im Korrektur-Modus ist Klavier gewollt
+            .toMutableList()
+        for (must in (if (correction) CORRECTION_EXCLUDE else DEFAULT_EXCLUDE).split(", ")) {
             if (items.none { it.equals(must, ignoreCase = true) }) items.add(0, must)
         }
         return items.distinct().joinToString(", ")

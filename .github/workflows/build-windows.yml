@@ -3,6 +3,7 @@ name: Windows-Programm bauen
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:

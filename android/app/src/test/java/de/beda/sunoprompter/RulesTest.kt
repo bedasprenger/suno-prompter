@@ -33,6 +33,25 @@ class RulesTest {
     }
 
     @Test
+    fun correctionKeepsPianoAndFixesTiming() {
+        assertTrue(Styles.isCorrection(Styles.CORRECTION))
+        assertTrue(Styles.substyles(Styles.CORRECTION).size >= 2)
+        val text = Prompt.buildCorrectionInstruction(
+            "${Styles.CORRECTION} – Nur Klavier, taktgenau", "solo acoustic piano only", true, "Deutsch", "", 88,
+        )
+        assertTrue(text.contains("88 BPM"))
+        assertTrue(text.contains("Takt und Metrum"))
+        assertTrue(text.contains("Klavier ist hier das Hauptinstrument"))
+        assertFalse(text.contains("KEIN Klavier"))
+        assertTrue(text.contains(Prompt.CORRECTION_EXCLUDE))
+        val ex = Prompt.ensureExclude("drums, piano, Keys", correction = true).split(", ").map { it.lowercase() }
+        assertFalse(ex.contains("piano"))
+        assertFalse(ex.contains("keys"))
+        assertTrue(ex.contains("drums"))
+        assertTrue(ex.contains("rubato"))
+    }
+
+    @Test
     fun modelsSortedFlashFirstNewestFirst() {
         val sorted = GeminiRules.filterAndSort(
             listOf(

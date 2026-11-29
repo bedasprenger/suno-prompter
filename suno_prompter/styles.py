@@ -1,10 +1,21 @@
 """Begleitstile mit Unterstilen. Der Hinweis (Besetzung/Charakter) geht an Gemini als Leitplanke.
 
 Wichtig: Alle Besetzungen sind ohne Klavier und ohne Soloinstrument gedacht, weil die
-Begleitung für einen live spielenden Pianisten ist.
+Begleitung für einen live spielenden Pianisten ist. Ausnahme ist CORRECTION: Dort bleibt das
+Klavier erhalten, und Suno spielt das Stück nur taktgenau und ohne Fehler nach.
 """
 
+CORRECTION = "Korrektur (Original bereinigen)"
+
 GENRES: dict[str, dict[str, str]] = {
+    CORRECTION: {
+        "Nur Klavier, taktgenau": "solo acoustic piano only, same voicings and register as the recording, "
+                                  "no other instruments",
+        "Klavier + leiser Puls": "acoustic piano exactly as in the recording, plus a very soft shaker or "
+                                 "brushed hi-hat that only marks the beat, no bass, no fills",
+        "Klavier + dezente Rhythmusgruppe": "acoustic piano exactly as in the recording, discreet brushed drums "
+                                            "and soft upright bass that lock the time, no fills, no solos",
+    },
     "Rock": {
         "Classic Rock": "crunchy rhythm guitar, electric bass, punchy rock drums, Hammond organ pads (no lead)",
         "Hard Rock": "heavy distorted rhythm guitars, driving bass, big drums",
@@ -102,6 +113,10 @@ GENRES: dict[str, dict[str, str]] = {
 }
 
 TEMPO_FEELS = ["wie Aufnahme", "Half-Time", "Double-Time"]
+
+
+def is_correction(genre: str) -> bool:
+    return genre == CORRECTION
 
 
 def substyles(genre: str) -> list[str]:
