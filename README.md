@@ -60,3 +60,8 @@ python run_app.py
 
 Die EXE wird bei jedem Push auf `main` über GitHub Actions gebaut
 (`.github/workflows/build-windows.yml`, Download unter „Actions“ → letzter Lauf → „SunoPrompter-Windows“).
+
+## Android
+
+Eine Android-Version (Prompts erzeugen und zum Einfügen in die Suno-App kopieren) liegt im Ordner
+`android/`. Installation und Benutzung: [android/README.md](android/README.md).
