@@ -202,6 +202,65 @@ def _generate(client: genai.Client, preferred: str, contents, config=None, progr
 
 
 DEFAULT_EXCLUDE = "piano, keys, solo, lead melody, lead instrument"
+# Für den Stil "Korrektur": Klavier bleibt, verhindert werden freies Timing und neue Ideen.
+CORRECTION_EXCLUDE = "rubato, tempo changes, loose timing, improvisation, improvised solo, vocals"
+
+
+def _build_correction_instruction(style_name: str, style_hint: str, instrumental: bool, language: str,
+                                  extra: str, tempo_bpm: int | None = None) -> str:
+    hint = f" Besetzung: {style_hint}." if style_hint else ""
+    if tempo_bpm:
+        tempo_rule = (f"Zieltempo: durchgehend {tempo_bpm} BPM (vom Nutzer vorgegeben). "
+                      "Nenne dieses Tempo im Style-Feld.")
+    else:
+        tempo_rule = ("Zieltempo: das Grundtempo, das der Pianist anstrebt (nicht seine Schwankungen), "
+                      "durchgehend gleich. Nenne es im Style-Feld.")
+    if instrumental:
+        lyrics_rule = (
+            "Das Stück bleibt instrumental. Schreibe in 'lyrics' KEINEN gesungenen Text, sondern nur "
+            "Suno-Strukturtags in eckigen Klammern, die exakt der Form der Aufnahme folgen (gleiche Abschnitte, "
+            "gleiche Reihenfolge, gleiche Längen in Takten), jeweils mit kurzer englischer Angabe wie "
+            "[Verse: solo piano, strict tempo, same melody]. Ende mit [End]."
+        )
+    else:
+        lyrics_rule = (
+            f"Schreibe singbare Lyrics auf {language}, deren Silbenzahl und Phrasierung genau zur Melodie "
+            "und Form der Aufnahme passen. Gliedere mit Suno-Strukturtags wie [Verse], [Chorus], "
+            "[Bridge], [Outro]."
+        )
+    return f"""Du bist ein erfahrener Pianist, Arrangeur und Experte für Suno-Prompts.
+Die angehängte Aufnahme spielt ein Pianist. Ziel ist eine KORRIGIERTE Fassung GENAU DIESES Stücks: Suno soll
+es so wiedergeben, als hätte der Pianist es fehlerfrei und taktgenau eingespielt (Suno Cover mit hohem
+Audio-Einfluss). Daraus folgen feste Regeln:
+- Melodie, Harmonik (Akkordfolge und Voicings), Tonart, Form, Register, Dynamik und Charakter bleiben so nah
+  wie möglich an der Aufnahme. Keine Reharmonisierung, kein neues Arrangement, keine zusätzlichen Melodien,
+  keine Verzierungen, keine Improvisation, keine Solos.
+- Korrigiert werden nur Fehler: Takt und Metrum werden stringent, also ein stabiles, durchgehendes Tempo,
+  ein gleichmäßiges Metrum, jeder Takt vollständig, keine Stockungen, Verzögerungen, verschluckten oder
+  zusätzlichen Schläge. Offensichtliche Fehlgriffe und unsaubere Stellen werden geglättet.
+  Eindeutig gewollte Gestaltung (z. B. ein Ritardando ganz am Schluss) darf bleiben.
+- Das Klavier ist hier das Hauptinstrument und bleibt erhalten. Andere Instrumente nur, wenn die Besetzung
+  sie nennt, und dann ganz dezent und nur zur Stabilisierung des Pulses.
+
+Aufgaben:
+1. Analysiere die Aufnahme: Tonart, Grundtempo (BPM), Taktart, Stimmung, Form/Abschnitte mit ungefähren
+   Zeitpunkten, Akkordfolge/Harmonik, Dauer. Achte besonders darauf, wo das Timing ungenau ist.
+2. Variante: "{style_name}".{hint}
+   {tempo_rule}
+3. Erzeuge daraus Felder für Suno (Advanced Mode, Audio im Modus Cover):
+   - 'titel': kurzer, passender Titel, höchstens {MAX_TITLE} Zeichen.
+   - 'style': kommagetrennte ENGLISCHE Style-Beschreibung für Suno, höchstens {MAX_STYLE} Zeichen.
+     Enthalte die Besetzung (z. B. "solo piano"), Tempo in BPM, Tonart, Taktart, Stimmung sowie
+     "strict steady tempo, tight timing, metronomic, clean precise performance, faithful to the original
+     melody, harmony and form, same arrangement". Keine Künstler- oder Labelnamen.
+   - 'lyrics': {lyrics_rule} Höchstens {MAX_LYRICS} Zeichen.
+   - 'exclude': kommagetrennte englische Begriffe für Sunos Feld "Exclude styles", mindestens
+     "{CORRECTION_EXCLUDE}", ergänzt um alle Instrumente, die nicht in der Besetzung stehen
+     (z. B. drums, bass, strings, synth, guitar). Nie "piano" ausschließen.
+   - 'hinweise': 1 bis 3 Sätze auf Deutsch für den Nutzer: nenne kurz, wo die Aufnahme im Timing ungenau war,
+     und empfiehl Audio Influence sehr hoch (etwa 80 bis 95 %) und Weirdness niedrig.
+{('Zusätzliche Wünsche des Nutzers: ' + extra.strip()) if extra.strip() else ''}
+Antworte ausschließlich im vorgegebenen JSON-Format."""
 
 
 def _build_instruction(style_name: str, style_hint: str, custom_style: str,
@@ -264,9 +323,11 @@ def _clean_style(style: str) -> str:
     return ", ".join(keep)
 
 
-def _ensure_exclude(exclude: str) -> str:
+def _ensure_exclude(exclude: str, correction: bool = False) -> str:
     items = [x.strip() for x in exclude.split(",") if x.strip()]
-    for must in DEFAULT_EXCLUDE.split(", "):
+    if correction:  # Klavier ist hier gewollt
+        items = [i for i in items if not re.search(r"piano|klavier|keys\b", i, re.I)]
+    for must in (CORRECTION_EXCLUDE if correction else DEFAULT_EXCLUDE).split(", "):
         if must.lower() not in (i.lower() for i in items):
             items.insert(0, must)
     return ", ".join(dict.fromkeys(items))
@@ -293,14 +354,18 @@ def _audio_part(client: genai.Client, path: Path):
 def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hint: str,
             custom_style: str = "", instrumental: bool = True, language: str = "Deutsch",
             extra: str = "", progress=None, tempo_bpm: int | None = None,
-            tempo_feel: str = "wie Aufnahme") -> PromptResult:
+            tempo_feel: str = "wie Aufnahme", correction: bool = False) -> PromptResult:
     path = Path(audio_path)
     if path.suffix.lower() not in (".mp3", ".wav"):
         raise ValueError("Bitte eine MP3- oder WAV-Datei wählen.")
     client = genai.Client(api_key=api_key)
     audio = _audio_part(client, path)
-    instruction = _build_instruction(style_name, style_hint, custom_style, instrumental, language, extra,
-                                     tempo_bpm, tempo_feel)
+    if correction:
+        instruction = _build_correction_instruction(style_name, style_hint, instrumental, language, extra,
+                                                    tempo_bpm)
+    else:
+        instruction = _build_instruction(style_name, style_hint, custom_style, instrumental, language, extra,
+                                         tempo_bpm, tempo_feel)
     response, used = _generate(
         client, model,
         [audio, instruction],
@@ -308,7 +373,7 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=RESPONSE_SCHEMA,
-            temperature=0.8,
+            temperature=0.4 if correction else 0.8,
         ),
     )
     data = response.parsed if isinstance(response.parsed, dict) else None
@@ -317,11 +382,11 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     return PromptResult(
         analyse=data.get("analyse", {}),
         titel=data.get("titel", "")[:MAX_TITLE],
-        style=_clean_style(data.get("style", ""))[:MAX_STYLE],
+        style=(data.get("style", "") if correction else _clean_style(data.get("style", "")))[:MAX_STYLE],
         lyrics=data.get("lyrics", "")[:MAX_LYRICS],
         hinweise=data.get("hinweise", ""),
         modell=used,
-        exclude=_ensure_exclude(data.get("exclude", "")),
+        exclude=_ensure_exclude(data.get("exclude", ""), correction),
     )
 
 

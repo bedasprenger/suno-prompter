@@ -31,6 +31,8 @@ lädt es die Aufnahme in Suno hoch und trägt die Felder ein. Auf „Create“ k
 **Neue Variante (Audio bleibt)**: leert Titel, Style und Lyrics in Suno, analysiert neu mit dem
 aktuell gewählten Stil und füllt die Felder wieder, ohne das Audio erneut hochzuladen.
 
+**Stil „Korrektur (Original bereinigen)“:** Hier entsteht keine Begleitung, sondern dein eigenes Stück noch einmal mit Klavier: Melodie und Harmonik bleiben, nur Takt und Metrum werden gleichmäßig und Fehler geglättet. In Suno dafür „Audio Influence“ sehr hoch (etwa 80 bis 95 %) und „Weirdness“ niedrig stellen.
+
 Die Schritte gehen auch einzeln („1. Audio hochladen“, „2. Felder ausfüllen“). Jedes Feld lässt sich
 außerdem über „Kopieren“ von Hand einfügen.
 

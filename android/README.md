@@ -36,6 +36,8 @@ Schlüssel und Einstellungen bleiben erhalten.
 
 Für eine neue Variante einfach den Stil ändern und erneut erzeugen. Die Aufnahme bleibt gewählt.
 
+**Stil „Korrektur (Original bereinigen)“:** Hier entsteht keine Begleitung, sondern dein eigenes Stück noch einmal mit Klavier: Melodie und Harmonik bleiben, nur Takt und Metrum werden gleichmäßig und Fehler geglättet. In Suno dafür „Audio Influence“ sehr hoch (etwa 80 bis 95 %) und „Weirdness“ niedrig stellen.
+
 ## Technik
 
 Kotlin, ohne Zusatzbibliotheken. Gemini wird direkt über die REST-Schnittstelle aufgerufen, mit

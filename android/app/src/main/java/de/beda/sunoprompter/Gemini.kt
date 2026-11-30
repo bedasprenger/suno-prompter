@@ -298,13 +298,14 @@ class Gemini(private val apiKey: String, private val say: (String) -> Unit = {})
         audio: File,
         audioName: String,
         instruction: String,
+        correction: Boolean = false,
     ): PromptResult {
         val mime = GeminiRules.mimeFor(audioName)
         val fileUri = if (audio.length() > INLINE_LIMIT_BYTES) uploadFile(audio, mime) else null
         val config = JSONObject()
             .put("responseMimeType", "application/json")
             .put("responseJsonSchema", JSONObject(Prompt.RESPONSE_SCHEMA))
-            .put("temperature", 0.8)
+            .put("temperature", if (correction) 0.4 else 0.8)
         val (response, used) = generate(model) { out ->
             out.write("{\"contents\":[{\"role\":\"user\",\"parts\":[".toByteArray())
             if (fileUri != null) {
@@ -330,9 +331,10 @@ class Gemini(private val apiKey: String, private val say: (String) -> Unit = {})
         return PromptResult(
             analyse = analyse,
             titel = data.optString("titel").take(Prompt.MAX_TITLE),
-            style = Prompt.cleanStyle(data.optString("style")).take(Prompt.MAX_STYLE),
+            style = (if (correction) data.optString("style") else Prompt.cleanStyle(data.optString("style")))
+                .take(Prompt.MAX_STYLE),
             lyrics = data.optString("lyrics").take(Prompt.MAX_LYRICS),
-            exclude = Prompt.ensureExclude(data.optString("exclude")),
+            exclude = Prompt.ensureExclude(data.optString("exclude"), correction),
             hinweise = data.optString("hinweise"),
             modell = used,
         )

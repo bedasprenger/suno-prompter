@@ -1,4 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_background">#3F3A6B</color>
+    <color name="bg">#ECEAF6</color>
+    <color name="card">#FFFFFF</color>
+    <color name="header">#2B2160</color>
+    <color name="header_sub">#D9D4FF</color>
+    <color name="text">#1C1A2E</color>
+    <color name="muted">#5A5770</color>
+    <color name="border">#B9B4D6</color>
+    <color name="focus">#7C4DFF</color>
+    <color name="sec_blue">#1C6DD0</color>
+    <color name="sec_violet">#6C2BD9</color>
+    <color name="sec_teal">#0B8A6B</color>
+    <color name="sec_orange">#E8590C</color>
+    <color name="btn_neutral">#3D5A80</color>
+    <color name="hint_bg">#FFF4D6</color>
+    <color name="hint_fg">#5C4400</color>
+    <color name="info_bg">#E3F2FF</color>
+    <color name="info_fg">#0B4A80</color>
+    <color name="tint_blue">#E6F0FC</color>
+    <color name="tint_violet">#EFE8FC</color>
+    <color name="tint_teal">#E2F4EE</color>
+    <color name="tint_orange">#FDEBDD</color>
 </resources>
