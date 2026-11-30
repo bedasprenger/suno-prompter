@@ -10,15 +10,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.text.InputType
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var fieldExclude: EditText
     private lateinit var hints: TextView
     private lateinit var modeInfo: TextView
+    private lateinit var keyCard: View
+    private lateinit var keyInput: EditText
 
     private val genres = Styles.GENRES.keys.toList()
     private var busy = false
@@ -78,6 +80,9 @@ class MainActivity : Activity() {
         fieldExclude = findViewById(R.id.field_exclude)
         hints = findViewById(R.id.hints)
         modeInfo = findViewById(R.id.mode_info)
+        keyCard = findViewById(R.id.key_card)
+        keyInput = findViewById(R.id.key_input)
+        setupKeyCard()
 
         setupSpinners()
         restoreState()
@@ -196,36 +201,57 @@ class MainActivity : Activity() {
         keyStatus.text = if (secrets.getGeminiKey() != null) "Gemini-Schlüssel gespeichert ✓" else "Gemini-Schlüssel fehlt"
     }
 
+    /** Zeigt das Eingabefeld für den Schlüssel direkt oben in der Seite (zuverlässiger als ein Dialog). */
     private fun askForKey() {
-        val input = EditText(this).apply {
-            hint = "AIza…"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyCard.visibility = View.VISIBLE
+        keyInput.setText("")
+        findViewById<ScrollView>(R.id.scroll).smoothScrollTo(0, 0)
+        keyInput.requestFocus()
+        keyInput.post {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(keyInput, InputMethodManager.SHOW_IMPLICIT)
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 16, 48, 0)
-            addView(TextView(context).apply {
-                text = "Den Schlüssel bekommst du in Google AI Studio („Create API key“). " +
-                    "Er wird verschlüsselt nur auf diesem Gerät gespeichert."
-            })
-            addView(input)
+    }
+
+    private fun setupKeyCard() {
+        findViewById<Button>(R.id.key_paste).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (text.isNullOrBlank()) {
+                Toast.makeText(this, "Die Zwischenablage ist leer. Bitte den Schlüssel zuerst kopieren.", Toast.LENGTH_LONG).show()
+            } else {
+                keyInput.setText(text.trim())
+                keyInput.setSelection(keyInput.text.length)
+            }
         }
-        AlertDialog.Builder(this)
-            .setTitle("Gemini-API-Schlüssel")
-            .setView(box)
-            .setPositiveButton("Speichern") { _, _ ->
-                val key = input.text.toString().trim()
-                if (key.isNotEmpty()) {
-                    secrets.setGeminiKey(key)
-                    updateKeyStatus()
-                    checkKey(key)
-                }
+        findViewById<Button>(R.id.key_save).setOnClickListener {
+            val key = keyInput.text.toString().trim().replace(Regex("\\s"), "")
+            if (key.isEmpty()) {
+                Toast.makeText(this, "Bitte zuerst den Schlüssel einfügen.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
             }
-            .setNeutralButton("Schlüssel holen") { _, _ ->
-                openUrl("https://aistudio.google.com/apikey")
+            try {
+                secrets.setGeminiKey(key)
+            } catch (e: Exception) {
+                showMessage("Speichern fehlgeschlagen", "Der Schlüssel konnte nicht gespeichert werden.\n\n${e.javaClass.simpleName}: ${e.message}")
+                return@setOnClickListener
             }
-            .setNegativeButton("Abbrechen", null)
-            .show()
+            keyInput.setText("")
+            hideKeyboard()
+            keyCard.visibility = View.GONE
+            updateKeyStatus()
+            checkKey(key)
+        }
+        findViewById<Button>(R.id.key_get).setOnClickListener { openUrl("https://aistudio.google.com/apikey") }
+        findViewById<Button>(R.id.key_cancel).setOnClickListener {
+            hideKeyboard()
+            keyCard.visibility = View.GONE
+        }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(keyInput.windowToken, 0)
     }
 
     private fun currentModel(): String {
