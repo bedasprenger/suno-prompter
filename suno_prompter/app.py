@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import credentials, gemini_analyzer
 from .config import Settings, app_dir, browser_profile_dir
-from . import styles
+from . import songinfo, styles
 from .suno_browser import NeedLogin, SunoBrowser
 
 LANGUAGES = ["Deutsch", "Englisch", "Französisch", "Italienisch", "Spanisch", "Schweizerdeutsch"]
@@ -44,7 +44,7 @@ CORRECTION_INFO = ("Korrektur-Modus: Suno spielt dein Stück mit Klavier nach, M
 
 
 class App(tk.Tk):
-    def __init__(self) -> None:
+    def __init__(self, audio_path: str | None = None) -> None:
         super().__init__()
         self.title("Suno-Prompter – Begleitung zur Klavieraufnahme")
         self.geometry("1120x960")
@@ -65,6 +65,8 @@ class App(tk.Tk):
         except tk.TclError:
             pass
         self.after(300, self._ensure_api_key)
+        if audio_path:
+            self._set_audio(audio_path)
 
     # ------------------------------------------------------------------ UI
     def _build_menu(self) -> None:
@@ -491,9 +493,25 @@ class App(tk.Tk):
             filetypes=[("Audio", "*.mp3 *.wav"), ("Alle Dateien", "*.*")],
         )
         if path:
-            self.file_var.set(path)
-            self.settings.last_dir = str(Path(path).parent)
-            self.settings.save()
+            self._set_audio(path)
+
+    def _set_audio(self, path: str) -> None:
+        """Audiodatei übernehmen; liegt eine Songinfo des Beda Stil-Komponisten daneben, Tempo und Stil vorbelegen."""
+        self.file_var.set(path)
+        self.settings.last_dir = str(Path(path).parent)
+        self.settings.save()
+        info = songinfo.load(path)
+        if not info:
+            return
+        if info.get("tempo_bpm"):
+            self.tempo_var.set(str(info["tempo_bpm"]))
+        g = songinfo.suggested_genre(info)
+        if g and g[0] in styles.GENRES and g[1] in styles.substyles(g[0]):
+            self.genre_var.set(g[0])
+            self._on_genre()
+            self.substyle_var.set(g[1])
+        self._status("Songinfo aus dem Stil-Komponisten übernommen: " + songinfo.summary(info)
+                     + ". Tonart, Form und Akkorde gehen exakt an Gemini.")
 
     def _analyze(self, then=None) -> None:
         key = credentials.get_gemini_key()
@@ -524,6 +542,7 @@ class App(tk.Tk):
             custom_style=self.custom_var.get(), instrumental=self.instrumental_var.get(),
             language=self.lang_var.get(), extra=self.extra_var.get(), progress=self._progress,
             tempo_bpm=tempo, tempo_feel=self.feel_var.get(), correction=styles.is_correction(genre),
+            song_info=songinfo.load(path),
         )
         args = (key, self.settings.gemini_model, path, style_name, styles.hint(genre, sub))
         fut = self._run_bg(lambda: gemini_analyzer.analyze(*args, **kwargs))
@@ -669,5 +688,9 @@ class App(tk.Tk):
         self.destroy()
 
 
-def main() -> None:
-    App().mainloop()
+def main(argv: list[str] | None = None) -> None:
+    """Optional: Pfad einer MP3/WAV als erstes Argument (so startet der Beda Stil-Komponist den SunoPrompter)."""
+    import sys
+    args = sys.argv[1:] if argv is None else argv
+    audio = next((a for a in args if Path(a).suffix.lower() in (".mp3", ".wav") and Path(a).is_file()), None)
+    App(audio_path=audio).mainloop()
