@@ -11,6 +11,8 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
+from . import songinfo
+
 AUTO = "auto"
 # Werden probiert, wenn das eingestellte Modell nicht (mehr) verfügbar ist.
 FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3-flash", "gemini-2.5-flash"]
@@ -354,7 +356,8 @@ def _audio_part(client: genai.Client, path: Path):
 def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hint: str,
             custom_style: str = "", instrumental: bool = True, language: str = "Deutsch",
             extra: str = "", progress=None, tempo_bpm: int | None = None,
-            tempo_feel: str = "wie Aufnahme", correction: bool = False) -> PromptResult:
+            tempo_feel: str = "wie Aufnahme", correction: bool = False,
+            song_info: dict | None = None) -> PromptResult:
     path = Path(audio_path)
     if path.suffix.lower() not in (".mp3", ".wav"):
         raise ValueError("Bitte eine MP3- oder WAV-Datei wählen.")
@@ -366,6 +369,8 @@ def analyze(api_key: str, model: str, audio_path: str, style_name: str, style_hi
     else:
         instruction = _build_instruction(style_name, style_hint, custom_style, instrumental, language, extra,
                                          tempo_bpm, tempo_feel)
+    if song_info:
+        instruction += "\n\n" + songinfo.facts_text(song_info)
     response, used = _generate(
         client, model,
         [audio, instruction],

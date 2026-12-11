@@ -36,6 +36,14 @@ aktuell gewählten Stil und füllt die Felder wieder, ohne das Audio erneut hoch
 Die Schritte gehen auch einzeln („1. Audio hochladen“, „2. Felder ausfüllen“). Jedes Feld lässt sich
 außerdem über „Kopieren“ von Hand einfügen.
 
+## Zusammenspiel mit dem Beda Stil-Komponisten
+
+Der Beda Stil-Komponist (Windows) hat bei jedem Song den Knopf **„Begleitband mit Suno“**. Er rendert das Klavierstück
+als WAV, legt daneben eine `<name>.songinfo.json` (Tonart, Tempo, Takt, Stil, Form mit Akkorden pro Takt) und startet
+`SunoPrompter.exe "<name>.wav"`. Der SunoPrompter übernimmt dann die Datei, belegt Tempo und Begleitstil vor und gibt
+Gemini Tonart, Form und Akkorde als verbindliche Fakten mit, statt sie aus dem Audio zu erraten.
+Das funktioniert auch, wenn man die WAV-Datei von Hand wählt, solange die `.songinfo.json` daneben liegt.
+
 ## Einstellungen
 
 Menü **Einstellungen**: Gemini-Schlüssel ändern oder löschen, Gemini-Modell ändern
